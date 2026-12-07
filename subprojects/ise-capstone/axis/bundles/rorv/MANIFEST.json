@@ -1,0 +1,32 @@
+{
+  "bundle": "rorv",
+  "candidate": "SVE zeroing per-lane variable rotate-right (.S)",
+  "source": "rorv.axisl",
+  "semantics_file": "semantics.smt2",
+  "provenance": {
+    "platform_job_id": "335e5923-91f3-428b-a329-a16635d5fac9",
+    "source_search_job_id": "cb0aedb7-c7f9-41d7-a6fc-7cdbd0157a1b",
+    "source_search_evidence_sequence": 3,
+    "axis_image_id": "sha256:83b22ce07fe18b3f1e4971c78be3cac592cdc451fb2cae59f7fcf3e4f56fbb14",
+    "source_check_sequence": 1,
+    "smtlib_emission_sequence": 2
+  },
+  "source_sha256": "824054adea21c4802f3790cd402c60dcb26b3e964a4d5dbedc7f2b01d5a3c3c8",
+  "semantics_sha256": "282e57b00a256955ba4b4d80db62fff77e833513c6e7e9459cd6872d7ce46b81",
+  "obligations": [
+    {
+      "file": "proof/equivalence.smt2",
+      "expect": "unsat",
+      "claim": "equivalence",
+      "evidence_sequence": 3,
+      "sha256": "f9c5ceb656c726bbbe72e2febdda379df9031b24b0ee1b07650cbbfab0ba0510"
+    },
+    {
+      "file": "proof/negative_control.smt2",
+      "expect": "sat",
+      "claim": "negative control",
+      "evidence_sequence": 4,
+      "sha256": "e73364a7c16e9f2cd01975cf42fc8ebc6fa3167d238162b21e8c9aa4810ac2a1"
+    }
+  ]
+}

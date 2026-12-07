@@ -1,0 +1,49 @@
+{
+  "name": "Formalize an SVE extension candidate",
+  "goal": "Formalize the preferred candidate from the attached SVE extension search. Use the originating workload and candidate description as evidence. Author a self-contained AXIS Lisp (.axisl) module with executable formal instruction semantics and use axis_check, axis_emit with target smt2, and axis_prove on the same source. Record the actual proof scope, including lane widths, effective vector width, predicate semantics, preserved state, and whether the encoding is only an isolated research placeholder. Emit a complete SMT-LIB file, an equivalence obligation with an independently expressed reference, and a negative control that the solver can distinguish. Assert a difference for each check. An unsat response to the equivalence query means no counterexample exists within the stated scope. A negative control should produce sat. Check the evidence bundle and save a knowledge-base note referencing the source, emitted semantics, both solver verdicts, and the originating search. Save the note before stopping. Report tool failures or narrower proof scope explicitly. Existing simulator measurements are baseline evidence. Do not claim new decoder, compiler, or timing results from a formal model.",
+  "items": [
+    {
+      "title": "Produce a checked instruction description and proof",
+      "detail": "Replace this detail with the shortlisted candidate, baseline evidence, and implementation-independent reference semantics."
+    }
+  ],
+  "max_jobs": 1,
+  "job_template": {
+    "job_type": "research",
+    "max_iterations": 12,
+    "max_tool_calls": 24,
+    "max_llm_calls": 34,
+    "max_runtime_minutes": 18,
+    "config": {
+      "auto_subgoal_child_jobs_enabled": false,
+      "swarm_child_jobs_enabled": false,
+      "plan_then_act_enabled": false,
+      "causal_experiment_planner_enabled": false,
+      "native_tool_loop": {
+        "enabled": true,
+        "max_tool_calls": 13,
+        "max_llm_calls": 18
+      },
+      "goal_contract": {
+        "enabled": true,
+        "strict_completion": true,
+        "auto_complete_when_satisfied": false,
+        "min_progress": 0,
+        "required_finding_types": [
+          "axis_description_valid",
+          "axis_smtlib_semantics",
+          "axis_equivalence_proof",
+          "bundle_verified",
+          "kb_entry"
+        ]
+      },
+      "allowed_tools": [
+        "axis_check",
+        "axis_emit",
+        "axis_prove",
+        "verify_run_bundle",
+        "create_knowledge_base_entry"
+      ]
+    }
+  }
+}

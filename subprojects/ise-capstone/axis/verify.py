@@ -60,11 +60,18 @@ def solve(semantics: bytes, obligation: Path) -> str:
         )
     except subprocess.TimeoutExpired:
         return "timeout"
-    for line in result.stdout.decode().splitlines():
-        token = line.strip()
-        if token in ("unsat", "sat", "unknown", "timeout"):
-            return token
-    detail = (result.stdout.decode() + result.stderr.decode()).strip()[:160]
+    stdout = result.stdout.decode()
+    tokens = [line.strip() for line in stdout.splitlines()]
+    verdicts = [
+        token for token in tokens if token in ("unsat", "sat", "unknown", "timeout")
+    ]
+    if (
+        len(verdicts) == 1
+        and not any(token.startswith("(error") for token in tokens)
+        and (result.returncode == 0 or verdicts[0] == "timeout")
+    ):
+        return verdicts[0]
+    detail = (stdout + result.stderr.decode()).strip()[:160]
     return f"no verdict: {detail}"
 
 
@@ -90,6 +97,15 @@ def check_bundle(path: Path) -> tuple[list[str], list[str]]:
         print(f"        actual   {actual}")
         return ([f"{path.name}: the description has changed"], [])
     print(f"  ok    {source.name} matches the manifest")
+
+    semantics_file = manifest.get("semantics_file")
+    if semantics_file:
+        archived = path / semantics_file
+        if (
+            not archived.is_file()
+            or sha256(archived.read_bytes()) != manifest["semantics_sha256"]
+        ):
+            return ([f"{path.name}: the archived SMT-LIB is missing or changed"], [])
 
     try:
         semantics = emit_semantics(source)

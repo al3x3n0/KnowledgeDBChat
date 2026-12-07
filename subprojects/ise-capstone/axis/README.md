@@ -61,3 +61,45 @@ counts, and tests register-number overlap and destination aliasing. Every
 result is compared with an independent scalar reference. The encoding is
 local to the AXIS model. The emitted LLVM IR represents instruction
 semantics, and the SelectionDAG emitter currently has no RORV pattern.
+
+## Measure RORV speedup
+
+Run the benchmark with AXIS `b8953c0` and Clang on PATH, or supply their
+paths with `--axis` and `--clang`.
+
+~~~sh
+python3 subprojects/ise-capstone/axis/rorv-performance/measure.py --out ./timing
+~~~
+
+The runner builds an execution-driven AXIS timing model and compares one
+dependent rotate chain with eight independent chains. The stock reference
+uses two shifts and one OR, with one-cycle shifts, prepared counts, and
+inactive lanes zeroed before timing. The modeled stock operations also have
+separate destinations. Clang compiles the stock SVE intrinsics to assembly
+for inspection. The timed workload covers the register-resident compute
+slice at 128-bit vector length.
+
+Each timed run checks the final lane values against a scalar reference.
+Three workload lengths let the runner estimate steady-state cycles per
+vector and check that the slopes agree. `result.json` reports stock cycles
+divided by candidate cycles as the speedup. A gain or regression must clear
+the relative cycle-change threshold on both data sets. The default is 5%.
+Keep `cycles.csv`, `model.axisl`, and `stock_rotate.s` with that result.
+
+To make the recipe available to an agent, build the AXIS/Clang image from
+`rorv-performance/Dockerfile` using the cached AXIS and sandbox base images,
+then make the resulting image available to the workers and allowlist it.
+Export the skill and use the Sandbox Skills UI to create a draft, run its
+control, and activate it.
+
+~~~sh
+docker build --network none --pull=false -t kdbc-rorv-performance:local \
+  subprojects/ise-capstone/axis/rorv-performance
+python3 subprojects/ise-capstone/axis/rorv-performance/export_skill.py \
+  --image kdbc-rorv-performance:local > rorv-performance-skill.json
+~~~
+
+The skill can supply `skill_rorv_performance` evidence through the existing
+`run_sandbox_skill` tool. Its scope is AXIS cycle-model timing of RORV.
+Application performance, custom-op gem5 timing, and realized hardware costs
+require separate measurements.

@@ -13,6 +13,7 @@ const WORKFLOW: &str = "745f36df-7f3c-444a-a3a3-b18493442c3e";
 const EXECUTION: &str = "4cc6b44f-5d14-4fc6-802e-aef8480a9bb5";
 const CAMPAIGN: &str = "fe5b2673-1408-4f5d-9b28-9ff3af5c1a99";
 const SYNTHESIS: &str = "97636fd1-6869-4b1b-83c6-ebc7685be4fa";
+const JOB: &str = "eac09170-e554-4e43-8b74-8e6dffead20d";
 
 struct Exchange {
     request: String,
@@ -101,6 +102,110 @@ fn output(result: Output) -> Value {
         String::from_utf8_lossy(&result.stderr)
     );
     serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn discovers_research_tools_and_active_skills_using_the_account_catalog() {
+    let tool = json!({
+        "name":"axis_check", "source":"uarch_lab", "execution":"server",
+        "parameters":{"type":"object","required":["source"]},
+        "produces":["axis_description_valid"]
+    });
+    let skill = json!({"skill":"rorv_performance", "image":"test-axis-clang", "result_fields":{"comparisons":"array"}});
+    let catalog = json!({
+        "tools":[{"name":"search", "source":"built-in"}, tool],
+        "evidence_types":[{"name":"axis_description_valid", "sandbox_skill":null}, {"name":"skill_rorv_performance", "sandbox_skill":skill}],
+        "job_types":["research"]
+    });
+    let (url, worker) = serve(
+        (0..5)
+            .map(|_| Exchange {
+                request: "GET /lab/api/v1/agent-pipelines/vocabulary".into(),
+                token: Some("account-token"),
+                body: Value::Null,
+                status: "200 OK",
+                response: catalog.clone(),
+            })
+            .collect(),
+    );
+
+    assert_eq!(
+        output(run(&url, &["research", "capabilities"], b"")),
+        catalog
+    );
+    assert_eq!(
+        output(run(
+            &url,
+            &["research", "tools", "--source", "uarch_lab"],
+            b""
+        )),
+        json!([tool])
+    );
+    assert_eq!(
+        output(run(&url, &["research", "tool", "axis_check"], b"")),
+        tool
+    );
+    assert_eq!(
+        output(run(&url, &["research", "skill", "rorv_performance"], b"")),
+        skill
+    );
+    let missing = run(&url, &["research", "tool", "missing"], b"");
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("not in this deployment's catalog"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn queues_research_requests_and_reports_paused_agent_jobs() {
+    let (url, worker) = serve(vec![
+        Exchange {
+            request: "POST /lab/api/v1/agent-jobs".into(),
+            token: Some("account-token"),
+            body: json!({"name":"Model check", "goal":"Validate AXIS", "job_type":"research", "config":{"allowed_tools":["axis_check"]}}),
+            status: "201 Created",
+            response: json!({"id":JOB, "status":"pending"}),
+        },
+        Exchange {
+            request: format!("GET /lab/api/v1/agent-jobs/{JOB}"),
+            token: Some("account-token"),
+            body: Value::Null,
+            status: "200 OK",
+            response: json!({"id":JOB, "status":"completed"}),
+        },
+        Exchange {
+            request: format!("GET /lab/api/v1/agent-jobs/{JOB}"),
+            token: Some("account-token"),
+            body: Value::Null,
+            status: "200 OK",
+            response: json!({"id":JOB, "status":"paused"}),
+        },
+        Exchange {
+            request: "POST /lab/api/v1/research/campaigns".into(),
+            token: Some("account-token"),
+            body: json!({"name":"SVE","goal":"Compare rotate candidates","max_jobs":3}),
+            status: "201 Created",
+            response: json!({"id":CAMPAIGN, "status":"active"}),
+        },
+    ]);
+    let accepted = output(run(&url, &["research", "run", "--file", "-"], br#"{"name":"Model check", "goal":"Validate AXIS", "config":{"allowed_tools":["axis_check"]}}"#));
+    assert_eq!(accepted["id"], JOB);
+    assert_eq!(
+        output(run(&url, &["research", "get", JOB], b""))["status"],
+        "completed"
+    );
+    let paused = run(&url, &["research", "watch", JOB], b"");
+    assert!(!paused.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&paused.stdout).unwrap()["status"],
+        "paused"
+    );
+    let campaign = output(run(
+        &url,
+        &["campaigns", "create", "--file", "-"],
+        br#"{"name":"SVE","goal":"Compare rotate candidates","max_jobs":3}"#,
+    ));
+    assert_eq!(campaign["id"], CAMPAIGN);
+    worker.join().unwrap();
 }
 
 #[test]

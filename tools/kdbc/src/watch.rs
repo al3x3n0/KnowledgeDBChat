@@ -21,6 +21,7 @@ pub struct WatchOptions {
 pub enum WatchTarget {
     Workflow,
     Synthesis,
+    Research,
 }
 
 pub fn watch(
@@ -42,6 +43,12 @@ pub fn watch(
             "synthesis watch",
             &["pending", "analyzing", "synthesizing", "generating"],
         ),
+        WatchTarget::Research => (
+            format!("agent-jobs/{id}"),
+            "Agent job",
+            "research watch",
+            &["pending", "running"],
+        ),
     };
     let interval = Duration::from_secs(options.interval);
     let deadline = Instant::now() + Duration::from_secs(options.timeout);
@@ -60,6 +67,10 @@ pub fn watch(
             "failed" | "cancelled" => {
                 output_json(&job)?;
                 bail!("{label} {id} {status}");
+            }
+            "paused" if matches!(target, WatchTarget::Research) => {
+                output_json(&job)?;
+                bail!("{label} {id} paused. Inspect it or resume it in Agent Runs.");
             }
             status if active_statuses.contains(&status) => {
                 if previous_status != status {

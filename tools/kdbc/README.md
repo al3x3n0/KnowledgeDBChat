@@ -33,6 +33,54 @@ kdbc notes list --query "cache"
 kdbc notes get "$NOTE_ID" --markdown
 ```
 
+## Discover and run research capabilities
+
+Use the live catalog to see built-in tools, installed research program tools,
+plugin tools, evidence types, and your active sandbox skills. Tool definitions
+include their input schema and supported job types. A declared image still
+needs to be available on the worker.
+
+```sh
+kdbc research capabilities
+kdbc research tools --source uarch_lab
+kdbc research tool axis_check
+kdbc research skill rorv_performance
+```
+
+Save a job request as `job.json`. For example, if `axis_check` appears in your
+catalog, this queues an instruction-model validation job.
+
+```json
+{
+  "name": "Check the RORV instruction model",
+  "goal": "Write and validate an AXIS model for a zeroing 32-bit lane rotate-right. Record the model and the validation result.",
+  "max_tool_calls": 12,
+  "max_runtime_minutes": 10,
+  "config": {"allowed_tools": ["axis_check"]}
+}
+```
+
+```sh
+kdbc research run --file job.json
+kdbc research get "$JOB_ID"
+kdbc research watch "$JOB_ID" --timeout 600
+```
+
+Use the returned `id` as `JOB_ID`. `run` defaults to the `research` job type
+and accepts the API's job request fields. `watch` prints the job and exits
+nonzero if it fails, is cancelled, or pauses. A paused job can be reviewed
+or resumed in Agent Runs.
+
+For a multi-job investigation, submit a campaign request with its name, goal,
+and budget, then use the existing campaign and write-up commands.
+
+```sh
+printf '%s\n' '{"name":"SVE instruction search","goal":"Study per-lane rotate instructions","max_jobs":3}' | kdbc campaigns create --file -
+kdbc campaigns get "$CAMPAIGN_ID"
+```
+
+Both create commands accept `--file -` for stdin and use the account token.
+
 ## Queue and track workflows
 
 List saved workflows, then queue one by its ID. Supply `--inputs inputs.json`

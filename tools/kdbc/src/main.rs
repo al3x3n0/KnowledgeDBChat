@@ -1,9 +1,11 @@
 mod client;
 mod profile_spec;
+mod research;
 mod watch;
 mod workflows;
 
 use std::io::{self, IsTerminal, Read, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
@@ -13,6 +15,7 @@ use uuid::Uuid;
 
 use client::Platform;
 use profile_spec::ProfileCreate;
+use research::Research;
 use watch::{watch, WatchOptions, WatchTarget};
 use workflows::Workflows;
 
@@ -52,6 +55,11 @@ enum Command {
     },
     /// List document sources and their IDs.
     Sources,
+    /// Discover research capabilities and run agent jobs.
+    Research {
+        #[command(subcommand)]
+        command: Research,
+    },
     /// Inspect research campaigns and queue written reports.
     Campaigns {
         #[command(subcommand)]
@@ -126,6 +134,12 @@ impl Pagination {
 
 #[derive(Subcommand)]
 enum Campaigns {
+    /// Start a research campaign from a JSON request.
+    Create {
+        /// Read a campaign request from this file, or stdin with `-`.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
     /// List research campaigns.
     List {
         #[command(flatten)]
@@ -254,6 +268,14 @@ fn run(cli: Cli) -> Result<()> {
             platform.get("documents/search", &params)?
         }
         Command::Sources => platform.get("documents/sources/", &[])?,
+        Command::Research { command } => command.execute(&platform)?,
+        Command::Campaigns {
+            command: Campaigns::Create { file },
+        } => research::submit(
+            &platform,
+            "research/campaigns",
+            Value::Object(research::read_request(&file)?),
+        )?,
         Command::Campaigns {
             command: Campaigns::List { pagination, status },
         } => {

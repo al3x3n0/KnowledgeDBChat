@@ -78,6 +78,7 @@ class AgentThinkingService:
         available_tools = executor._get_tools_for_job_type(
             job.job_type, job.config, profile=profile
         )
+        recent_actions = self._format_recent_actions(state.get("actions_taken", []))
 
         user_message = f"""
 {volatile_context}
@@ -87,7 +88,8 @@ Current progress: {state.get('goal_progress', 0)}%
 Tool calls used: {job.tool_calls_used}/{job.max_tool_calls}
 LLM calls used: {job.llm_calls_used}/{job.max_llm_calls}
 
-Recent actions: {self._clip(json.dumps(state.get('actions_taken', [])[-3:], default=str), 4000)}
+Recent actions (most recent first):
+{recent_actions}
 
 Current observation:
 {self._clip(json.dumps(observation, default=str), 6000)}
@@ -256,6 +258,34 @@ Respond in JSON format:
         if len(text) <= max_chars:
             return text
         return text[:max_chars] + " ... [truncated]"
+
+    @classmethod
+    def _format_recent_actions(cls, actions: List[Dict[str, Any]]) -> str:
+        """Keep result excerpts visible when callers bind large tool inputs."""
+        rows = []
+        for index, entry in enumerate(reversed(actions[-3:])):
+            if not isinstance(entry, dict) or not isinstance(entry.get("action"), dict):
+                continue
+            action = entry["action"]
+            params = action.get("params")
+            arguments = []
+            if isinstance(params, dict):
+                for key, value in params.items():
+                    rendered = json.dumps(value, default=str)
+                    if len(rendered) > 120:
+                        rendered = f"<{len(rendered):,} characters omitted>"
+                    arguments.append(f"{key}={rendered}")
+            heading = (
+                f"- Iteration {entry.get('iteration', '?')}: {action.get('tool', '?')}"
+            )
+            result = cls._clip(
+                json.dumps(entry.get("result"), default=str),
+                2300 if index == 0 else 470,
+            )
+            rows.append(
+                f"{heading}\n  Result: {result}\n  Arguments: {cls._clip(', '.join(arguments), 160)}"
+            )
+        return cls._clip("\n".join(rows), 4000) if rows else "None"
 
     def _resolve_native_loop_config(self, job: Any) -> Dict[str, Any]:
         """Resolve native tool-loop settings: job config overrides globals."""

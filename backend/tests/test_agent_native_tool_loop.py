@@ -502,6 +502,59 @@ class TestThinkingServiceNativeGlue:
         assert executor.decision_parser.metrics["parse_repair"] == 0
         assert state["findings"] == ([] if malformed_structured else [{"f": 1}])
 
+    def test_think_reuses_inspection_after_a_large_bound_tool_input(self):
+        from app.services.agent_decision_parser import AgentDecisionParser
+
+        next_step = {
+            **DECISION,
+            "action": {"tool": "search_documents", "params": {"query": "hotspot"}},
+        }
+        llm = FakeLLM([_completion(text=json.dumps(next_step), structured=next_step)])
+        executor = _fake_executor(llm)
+        executor._resolve_agent_skill_profile = lambda job, state=None: {}
+        executor._build_thinking_prompt = lambda *args, **kwargs: "system"
+        executor._get_tools_for_job_type = lambda *args, **kwargs: ["search_documents"]
+        executor._llm_routing_from_job_config = lambda config: None
+        executor.decision_parser = AgentDecisionParser(llm)
+        job = _fake_job()
+        job.goal, job.job_type, job.max_iterations = "Use tool evidence", "research", 8
+        object_b64 = "X" * 50_000
+        listing = "aarch64 entry\n" + ("  add w0, w1, w2\n" * 35) + "  ret"
+        state = {
+            "findings": [],
+            "actions_taken": [
+                {
+                    "iteration": 1,
+                    "action": {"tool": "previous_inspection", "params": {}},
+                    "result": {"data": "Y" * 10_000},
+                },
+                {
+                    "iteration": 2,
+                    "action": {
+                        "tool": "inspect_symbol",
+                        "params": {"object_b64": object_b64, "symbol": "hotspot"},
+                        "_idempotency_key": "internal-key",
+                    },
+                    "result": {"success": True, "data": {"listing": listing}},
+                },
+            ],
+        }
+
+        decision = run(
+            AgentThinkingService().think(executor, job, None, state, {}, None, None)
+        )
+
+        prompt = llm.calls[0]["messages"][1]["content"]
+        assert json.dumps(listing) in prompt
+        assert 'symbol="hotspot"' in prompt
+        assert prompt.index("inspect_symbol") < prompt.index("previous_inspection")
+        assert "X" * 120 not in prompt
+        assert "internal-key" not in prompt
+        assert decision["action"]["tool"] == "search_documents"
+        assert (
+            state["actions_taken"][-1]["action"]["params"]["object_b64"] == object_b64
+        )
+
     def test_disabled_returns_none(self):
         service = AgentThinkingService()
         job = _fake_job(config={})

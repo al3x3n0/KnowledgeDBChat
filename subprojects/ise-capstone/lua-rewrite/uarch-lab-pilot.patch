@@ -1,0 +1,60 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@
+
+ [project]
+ name = "kdbc-uarch-lab"
+-version = "0.1.0"
++version = "0.1.0+lua.rewrite.1"
+ description = "Compiler and microarchitecture research program for KnowledgeDBChat"
+ requires-python = ">=3.11"
+ # Core (the `app` package) is provided by the KnowledgeDBChat backend this is
+--- a/src/kdbc_uarch_lab/__init__.py
++++ b/src/kdbc_uarch_lab/__init__.py
+@@ -12,7 +12,7 @@
+
+ from app.agent_core.research_programs import ResearchProgram
+
+-__version__ = "0.1.0"
++__version__ = "0.1.0+lua.rewrite.1"
+
+ _SOURCES_OR_PATHS = (("sources", "paths", lambda v: isinstance(v, dict)),)
+
+@@ -21,7 +21,7 @@
+
+ def program() -> ResearchProgram:
+     """Built when the entry point is loaded, so importing core stays cheap."""
+-    from kdbc_uarch_lab import handlers, tool_specs
++    from kdbc_uarch_lab import handlers, repository_rewrite_tool, tool_specs
+
+     return ResearchProgram(
+         name="uarch_lab",
+@@ -30,8 +30,8 @@
+             "Compiler and microarchitecture research: gem5, BOLT, "
+             "restructuring, pass synthesis, binary rewriting, AXIS."
+         ),
+-        tool_specs=tool_specs.SPECS,
+-        providers=(handlers.build_provider,),
++        tool_specs=(*tool_specs.SPECS, repository_rewrite_tool.tool_spec()),
++        providers=(handlers.build_provider, repository_rewrite_tool.provider),
+         sandbox_images=tuple(
+             f"{_REGISTRY}/kdbc-{name}:latest"
+             for name in (
+@@ -39,6 +39,7 @@
+                 "bolt-research",
+                 "pass-dev",
+                 "profiling-research",
++                "compiler-research",
+                 "axis-research",
+             )
+         ),
+@@ -86,6 +87,9 @@
+             "axis_check",
+             "axis_emit",
+             "axis_prove",
++            "disassemble_symbol",
++            "evaluate_binary_rewrite",
++            repository_rewrite_tool.NAME,
+         ),
+         method_sources=(
+             (

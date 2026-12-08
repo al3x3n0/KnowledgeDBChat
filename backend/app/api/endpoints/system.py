@@ -131,16 +131,12 @@ async def _check_llm() -> HealthCheckServiceResponse:
 
 
 @router.get("/health", response_model=HealthCheckResponse)
-async def get_system_health(
-    current_user: User = Depends(get_current_user),
-) -> HealthCheckResponse:
+async def get_system_health() -> HealthCheckResponse:
     """
-    Lightweight health check for UI degraded-mode banner.
+    Public dependency health check for probes and the UI degraded-mode banner.
 
     Avoids long-running checks and never blocks startup on expensive services.
     """
-    _ = current_user  # authenticated access required
-
     services: Dict[str, HealthCheckServiceResponse] = {}
     db_h, redis_h, celery_h, vs_h, llm_h = await asyncio.gather(
         _check_db(),
@@ -171,7 +167,10 @@ async def get_system_health(
     return HealthCheckResponse(
         timestamp=datetime.utcnow().isoformat(),
         overall_status=overall,
-        services=services,
+        services={
+            name: HealthCheckServiceResponse(status=service.status)
+            for name, service in services.items()
+        },
     )
 
 

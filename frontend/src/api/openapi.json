@@ -90292,26 +90292,8 @@
     },
     "/api/v1/system/health": {
       "get": {
-        "description": "Lightweight health check for UI degraded-mode banner.\n\nAvoids long-running checks and never blocks startup on expensive services.",
+        "description": "Public dependency health check for probes and the UI degraded-mode banner.\n\nAvoids long-running checks and never blocks startup on expensive services.",
         "operationId": "get_system_health_api_v1_system_health_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -90322,23 +90304,8 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get System Health",
         "tags": [
           "system"

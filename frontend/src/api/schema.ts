@@ -9696,7 +9696,7 @@ export interface paths {
         };
         /**
          * Get System Health
-         * @description Lightweight health check for UI degraded-mode banner.
+         * @description Public dependency health check for probes and the UI degraded-mode banner.
          *
          *     Avoids long-running checks and never blocks startup on expensive services.
          */
@@ -50207,9 +50207,7 @@ export interface operations {
     get_system_health_api_v1_system_health_get: {
         parameters: {
             query?: never;
-            header?: {
-                "X-API-Key"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -50222,15 +50220,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthCheckResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

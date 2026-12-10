@@ -23,6 +23,7 @@ from app.services.auth_service import auth_service, get_current_user, require_ad
 from app.services.collaboration_service import (
     list_collaboration_users as load_collaboration_users,
 )
+from app.services.llm_routing import apply_default_route, resolve_default_route
 from app.services.llm_service import LLMService
 from app.services.ui_preferences import normalize as normalize_ui_preferences
 from app.utils.exceptions import ValidationError
@@ -541,12 +542,20 @@ async def list_my_llm_models(
         )
         preferences = result.scalar_one_or_none()
 
-        effective_provider = (
-            provider
-            or getattr(preferences, "llm_provider", None)
-            or settings.LLM_PROVIDER
-            or "ollama"
-        ).lower()
+        selected_provider = provider or getattr(preferences, "llm_provider", None)
+        effective_provider, default_model, _ = apply_default_route(
+            await resolve_default_route(),
+            provider=(selected_provider or settings.LLM_PROVIDER or "ollama").lower(),
+            model=None,
+            provider_chosen=bool(selected_provider),
+            has_connection_override=bool(
+                not provider
+                and (
+                    getattr(preferences, "llm_api_url", None)
+                    or getattr(preferences, "llm_api_key", None)
+                )
+            ),
+        )
 
         if effective_provider.startswith(provider_catalog.CUSTOM_PREFIX):
             stored = getattr(preferences, "llm_providers", None)
@@ -575,8 +584,10 @@ async def list_my_llm_models(
                 if p["id"] == effective_provider:
                     return LLMModelsResponse(
                         provider=effective_provider,
-                        models=p["models"],
-                        default_model=p["default_model"],
+                        models=list(dict.fromkeys([default_model, *p["models"]]))
+                        if default_model
+                        else p["models"],
+                        default_model=default_model or p["default_model"],
                     )
             return LLMModelsResponse(
                 provider=effective_provider,
@@ -592,7 +603,7 @@ async def list_my_llm_models(
         return LLMModelsResponse(
             provider="ollama",
             models=names,
-            default_model=svc.default_model,
+            default_model=default_model or svc.default_model,
         )
     except Exception as e:
         logger.error(f"Error listing user LLM models: {e}")
@@ -610,10 +621,16 @@ async def get_llm_provider_catalog(
 ):
     """What can be chosen: the built-in providers (and whether the
     deployment holds a key for each) and templates for a custom one."""
-    system_provider = (settings.LLM_PROVIDER or "deepseek").lower()
+    default_route = await resolve_default_route()
+    system_provider = (
+        default_route.provider
+        if default_route
+        else (settings.LLM_PROVIDER or "deepseek").lower()
+    )
     return LLMProviderCatalogResponse(
         system_provider=system_provider,
-        system_model=_system_model(system_provider),
+        system_model=(default_route.model if default_route else None)
+        or _system_model(system_provider),
         builtin=provider_catalog.builtin_providers(),
         templates=provider_catalog.TEMPLATES,
         kinds=list(provider_catalog.CUSTOM_KINDS),

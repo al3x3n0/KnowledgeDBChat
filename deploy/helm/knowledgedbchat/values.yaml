@@ -110,6 +110,8 @@ config:
   debug: "False"
   llmProvider: ollama
   defaultModel: llama3.2:1b
+  # Optional fallback route as a JSON string in config.extra.LLM_DEFAULT_ROUTE.
+  # A saved admin fallback takes priority over the configured route.
   # Extra HTTP headers sent with every OpenAI-compatible LLM request, as a JSON
   # object. Empty sends none. Use it to point llmProvider=openai at a gateway
   # (e.g. a Portkey AI Gateway) that needs a config header per request:

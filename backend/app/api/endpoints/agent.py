@@ -44,6 +44,7 @@ from app.services.auth_service import ensure_admin, get_current_user
 from app.services.llm_routing import (
     coerce_routing_config,
     compute_attempt_tiers,
+    resolve_default_route,
     resolve_effective_provider_model,
     resolve_feature_default_model,
     resolve_tier_overrides,
@@ -979,6 +980,7 @@ async def preview_agent_routing(
         )
 
     feature_default_model = await resolve_feature_default_model(get_feature_str)
+    default_route = await resolve_default_route(get_feature_str)
 
     # Compute effective provider/model per attempt exactly like runtime.
     system_provider = getattr(settings, "LLM_PROVIDER", None) or "ollama"
@@ -1003,6 +1005,7 @@ async def preview_agent_routing(
             api_url_override=None,
             api_key_override=None,
             prefer_deepseek=False,
+            default_route=default_route,
         )
 
         attempts.append(

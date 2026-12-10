@@ -60,6 +60,7 @@ services:
       dockerfile: Dockerfile
     container_name: knowledge_db_backend_prod
     environment:
+      - LLM_DEFAULT_ROUTE
       # One pool per gunicorn worker: lets the startup check add them up.
       - DB_EXPECTED_API_PROCESSES=${WORKERS:-4}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-knowledge_db}
@@ -143,6 +144,7 @@ services:
       dockerfile: Dockerfile
     container_name: knowledge_db_celery_prod
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-knowledge_db}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -183,6 +185,7 @@ services:
       dockerfile: Dockerfile.latex-worker
     container_name: knowledge_db_celery_latex_prod
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-knowledge_db}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -234,6 +237,7 @@ services:
       dockerfile: Dockerfile.transcription-worker
     container_name: knowledge_db_celery_transcription_prod
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-knowledge_db}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -278,6 +282,7 @@ services:
       dockerfile: Dockerfile
     container_name: knowledge_db_celery_beat_prod
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-knowledge_db}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/0

@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import NavigationSettings from '../navigation/NavigationSettings';
 import LLMSettingsTab from '../components/settings/LLMSettingsTab';
+import DefaultLLMRouteSettings from '../components/settings/DefaultLLMRouteSettings';
 import { useNotifications } from '../contexts/NotificationContext';
 import { apiClient } from '../services/api';
 import { NotificationPreferences } from '../types';
@@ -1244,13 +1245,14 @@ const AdminTab: React.FC = () => {
             )}
           </div>
 
+          <DefaultLLMRouteSettings />
           <div>
-            <h3 className="text-md font-medium text-gray-900 mb-2">LLM Model</h3>
+            <h3 className="text-md font-medium text-gray-900 mb-2">Deployment model tools</h3>
             {!llmModels ? (
               <div className="text-gray-600">Loading…</div>
             ) : (
               <div className="space-y-2 text-sm">
-                <div>Default: <span className="font-medium">{llmModels.default_model || 'Unknown'}</span></div>
+                <div>Configured model <span className="font-medium">{llmModels.default_model || 'Unknown'}</span></div>
                 <div className="flex items-center gap-2">
                   <select id="llm-model" className="border rounded px-2 py-1 text-sm">
                     {(llmModels.models || []).map(m => <option key={m} value={m}>{m}</option>)}

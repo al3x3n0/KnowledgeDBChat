@@ -123,6 +123,7 @@ services:
     image: knowledge_db_backend:latest  # Tag image so celery can reuse it
     container_name: knowledge_db_backend
     environment:
+      - LLM_DEFAULT_ROUTE
       # Sandbox tools run in the private Docker daemon `sandbox-docker`, not
       # the host one: this container never sees the host socket. TLS client
       # certs come from the daemon's own volume. TMPDIR is the shared work
@@ -378,6 +379,7 @@ services:
     image: knowledge_db_backend:latest  # Share image with backend to avoid duplicate builds
     container_name: knowledge_db_celery
     environment:
+      - LLM_DEFAULT_ROUTE
       # Sandbox tools run in the private Docker daemon `sandbox-docker`, not
       # the host one: this container never sees the host socket. TLS client
       # certs come from the daemon's own volume. TMPDIR is the shared work
@@ -532,6 +534,7 @@ services:
     image: knowledge_db_backend:latest
     container_name: knowledge_db_celery_beat
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://user:password@postgres:5432/knowledge_db
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
@@ -565,6 +568,7 @@ services:
     image: knowledge_db_latex_worker:latest
     container_name: knowledge_db_celery_latex
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://user:password@postgres:5432/knowledge_db
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
@@ -627,6 +631,7 @@ services:
     image: knowledge_db_transcription_worker:latest
     container_name: knowledge_db_celery_transcription
     environment:
+      - LLM_DEFAULT_ROUTE
       - DATABASE_URL=postgresql://user:password@postgres:5432/knowledge_db
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0

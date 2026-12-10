@@ -311,6 +311,66 @@ AGENT_KB_PATCH_APPLY_ENABLED=false
 Never commit credentials. Store external-system credentials through the scoped
 secret APIs and reference secret IDs from tool configurations.
 
+#### Default LLM fallback and custom endpoints
+
+Set `LLM_DEFAULT_ROUTE` in the root `.env` for Docker Compose or in
+`backend/.env` when running the backend directly. Use the following settings
+for an OpenAI-compatible server and replace the URL and model ID with the
+values served by that endpoint.
+
+```dotenv
+LLM_DEFAULT_ROUTE='{"provider":"openai","model":"my-served-model"}'
+OPENAI_API_BASE=http://my-llm-server:8000/v1
+```
+
+Set `OPENAI_API_KEY` in the private environment if the endpoint requires
+authentication. Omit the route's `model` field to use `OPENAI_MODEL`. The URL
+applies to calls using the deployment's OpenAI connection. Native agent tool
+calls require tool-calling support on the server.
+
+A saved fallback under **Settings → Admin → Default LLM fallback** takes
+precedence over the file. Choose **Use settings file** and save to restore the
+file-based route. Request, user, task, and tier choices take precedence over
+the deployment fallback.
+
+Compose reads the route from the root `.env` and forwards it to the API and
+workers. To forward the URL and optional key as well, merge the following into
+`docker-compose.override.yml` or include it with `-f` in your Compose command.
+
+```yaml
+services:
+  backend:
+    environment: &openai-endpoint
+      OPENAI_API_BASE: ${OPENAI_API_BASE:?Set OPENAI_API_BASE in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  celery:
+    environment: *openai-endpoint
+  celery_agents:
+    environment: *openai-endpoint
+  celery_beat:
+    environment: *openai-endpoint
+  celery_latex:
+    environment: *openai-endpoint
+  celery_transcription:
+    environment: *openai-endpoint
+```
+
+Use a URL reachable from the containers. Recreate the API and worker
+containers after editing their environment.
+
+For Helm, add the route and endpoint to a values override file and pass it
+with `-f` when installing or upgrading the release.
+
+```yaml
+config:
+  extra:
+    LLM_DEFAULT_ROUTE: '{"provider":"openai","model":"my-served-model"}'
+    OPENAI_API_BASE: http://my-llm-server:8000/v1
+```
+
+Provide `OPENAI_API_KEY` through the chart's app Secret if authentication
+is required.
+
 ## Development
 
 ### Repository layout

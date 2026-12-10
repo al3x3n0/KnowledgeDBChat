@@ -13,11 +13,18 @@ helpers are replaced by recorders, so what is checked is the name, URL, key
 and model each call would have used.
 """
 
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import httpx
+import openai
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from app.core.config import settings
+from app.core import feature_flags
+from app.core.config import Settings, settings
 from app.services import llm_provider_catalog as catalog
 from app.services import llm_providers
 from app.services.llm_routing import resolve_effective_provider_model
@@ -119,6 +126,241 @@ def _saved(**over):
     }
     entry.update(over)
     return catalog.normalize_custom_providers([entry], None)
+
+
+@pytest.fixture
+def central_route(monkeypatch):
+    values = {
+        "llm_default_route": json.dumps(
+            {"provider": "qwen", "model": "research-model"}
+        ),
+        "llm_provider_fast": "openai",
+        "llm_model_fast": "gpt-4o-mini",
+    }
+
+    async def get(name):
+        return values.get(name)
+
+    monkeypatch.setattr(feature_flags, "get_str", get)
+    return values
+
+
+@pytest.mark.parametrize("structured", [False, True])
+async def test_central_route_fills_unspecified_provider_and_model(
+    sent, central_route, structured
+):
+    svc = _service("deepseek")
+
+    async def call(**kwargs):
+        if structured:
+            await svc.generate_structured(user_message="hi", **kwargs)
+        else:
+            await svc.generate_response(query="hi", **kwargs)
+        return sent.calls[-1]
+
+    default = await call()
+    assert (default["provider"], default["model"]) == ("qwen", "research-model")
+    explicit_model = await call(model="qwen-task")
+    assert (explicit_model["provider"], explicit_model["model"]) == (
+        "qwen",
+        "qwen-task",
+    )
+    explicit_provider = await call(provider="openai")
+    assert (explicit_provider["provider"], explicit_provider["model"]) == (
+        "openai",
+        None,
+    )
+    tier = await call(routing={"tier": "fast"})
+    assert (tier["provider"], tier["model"]) == ("openai", "gpt-4o-mini")
+    unspecified_tier = await call(routing={"tier": "balanced"})
+    assert (unspecified_tier["provider"], unspecified_tier["model"]) == (
+        "qwen",
+        "research-model",
+    )
+
+    user = UserLLMSettings(
+        provider="openai",
+        task_providers={"chat": "custom:gpu"},
+        task_models={"chat": "local-research"},
+        custom_providers=_saved(),
+    )
+    personal = await call(user_settings=user)
+    assert (personal["provider"], personal["model"]) == (
+        "openai_compatible",
+        "local-research",
+    )
+    assert personal["api_url"] == "http://gpu-box:8000/v1"
+    assert personal["api_key"] == "box-key"
+
+    central_route["llm_default_route"] = "not json"
+    svc.provider = "openai"
+    fallback = await call()
+    assert (fallback["provider"], fallback["model"]) == ("openai", None)
+
+
+async def test_the_deployment_route_loads_from_dotenv(
+    sent, central_route, monkeypatch, tmp_path
+):
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        'LLM_DEFAULT_ROUTE=\'{"provider":"openai","model":"file-model"}\'\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("LLM_DEFAULT_ROUTE", raising=False)
+    configured = Settings(_env_file=dotenv, DEBUG=True)
+    monkeypatch.setattr(settings, "LLM_DEFAULT_ROUTE", configured.LLM_DEFAULT_ROUTE)
+    service = _service("deepseek")
+    await service.generate_response(query="with the saved override")
+    assert (sent.calls[-1]["provider"], sent.calls[-1]["model"]) == (
+        "qwen",
+        "research-model",
+    )
+
+    central_route["llm_default_route"] = "null"
+    await service.generate_response(query="after clearing the saved override")
+    assert (sent.calls[-1]["provider"], sent.calls[-1]["model"]) == (
+        "openai",
+        "file-model",
+    )
+
+    async def unavailable(_name):
+        raise ConnectionError("feature store unavailable")
+
+    monkeypatch.setattr(feature_flags, "get_str", unavailable)
+    await service.generate_structured(user_message="while the feature store is down")
+    assert (sent.calls[-1]["provider"], sent.calls[-1]["model"]) == (
+        "openai",
+        "file-model",
+    )
+
+
+async def test_the_file_fallback_uses_the_gateway_for_text_and_tools(
+    central_route, monkeypatch
+):
+    central_route["llm_default_route"] = "null"
+    monkeypatch.setattr(
+        settings, "LLM_DEFAULT_ROUTE", {"provider": "openai", "model": "research"}
+    )
+    monkeypatch.setattr(settings, "OPENAI_API_BASE", "https://gateway.example.test/v1")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-gateway-key")
+    requests = []
+
+    def gateway(request):
+        assert str(request.url) == "https://gateway.example.test/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer test-gateway-key"
+        body = json.loads(request.content)
+        assert body["model"] == "research"
+        requests.append(body)
+        message = {"role": "assistant", "content": "Gateway response"}
+        finish_reason = "stop"
+        if body.get("tools"):
+            message["content"] = None
+            message["tool_calls"] = [
+                {
+                    "id": "call_lookup",
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": '{"term":"sample"}'},
+                }
+            ]
+            finish_reason = "tool_calls"
+        return httpx.Response(
+            200,
+            json={
+                "id": "completion",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "research",
+                "choices": [
+                    {"index": 0, "message": message, "finish_reason": finish_reason}
+                ],
+            },
+        )
+
+    sdk_client = openai.AsyncOpenAI
+    async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as http_client:
+        monkeypatch.setattr(
+            openai,
+            "AsyncOpenAI",
+            lambda **kwargs: sdk_client(http_client=http_client, **kwargs),
+        )
+        service = _service("deepseek")
+        assert (
+            await service.generate_response(query="Summarize the sample")
+            == "Gateway response"
+        )
+        completion = await service.generate_structured(
+            user_message="Look up the sample",
+            tools=[
+                {
+                    "name": "lookup",
+                    "description": "Look up a term",
+                    "parameters": {"type": "object"},
+                }
+            ],
+        )
+    assert len(requests) == 2
+    assert completion.tool_calls[0].name == "lookup"
+    assert completion.tool_calls[0].arguments == {"term": "sample"}
+
+
+def test_admin_can_configure_and_clear_the_deployment_route(central_route, monkeypatch):
+    from app.api.endpoints import admin, users
+    from app.core.database import get_db
+    from app.models.user import User
+    from app.services.auth_service import get_current_user
+
+    async def get(name):
+        return central_route.get(name)
+
+    async def save(name, value):
+        central_route[name] = value
+        return True
+
+    monkeypatch.setattr(admin, "get_feature_str", get)
+    monkeypatch.setattr(admin, "set_feature_str", save)
+    monkeypatch.setattr(
+        settings, "LLM_DEFAULT_ROUTE", {"provider": "qwen", "model": "file-model"}
+    )
+    actor = User(role="user")
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: None))
+    )
+    app = FastAPI()
+    app.include_router(admin.router, prefix="/api/v1/admin")
+    app.include_router(users.router, prefix="/api/v1/users")
+    app.dependency_overrides[get_current_user] = lambda: actor
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+    path = "/api/v1/admin/llm/routing"
+    route = {"provider": "openai", "model": "configured-default"}
+    assert client.post(path, json={"default_route": route}).status_code == 403
+    actor.role = "admin"
+    assert (
+        client.post(
+            path,
+            json={"default_route": {"provider": "custom:private"}},
+        ).status_code
+        == 422
+    )
+    result = client.post(path, json={"default_route": route})
+    assert result.json()["updated"]["default_route"] is True
+    assert client.get(path).json()["default_route"] == route
+    catalog_data = client.get("/api/v1/users/me/llm-providers").json()
+    assert (catalog_data["system_provider"], catalog_data["system_model"]) == (
+        "openai",
+        "configured-default",
+    )
+    models = client.get("/api/v1/users/me/llm-models").json()
+    assert models["default_model"] == "configured-default"
+    assert "configured-default" in models["models"]
+    assert client.post(path, json={"default_route": None}).json()["updated"][
+        "default_route"
+    ]
+    assert client.get(path).json()["default_route"] is None
+    assert client.get(path).json()["configured_default_route"] == {
+        "provider": "qwen",
+        "model": "file-model",
+    }
 
 
 async def test_openai_is_sent_to_openai_not_deepseek(sent):

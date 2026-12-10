@@ -1056,6 +1056,20 @@ class ApiClient {
   }
 
   // LLM models
+  async getDefaultLLMRoute(): Promise<{
+    default_route: { provider: string; model: string | null } | null;
+    configured_default_route: { provider: string; model: string | null } | null;
+    default_route_providers: Array<{ id: string; label: string }>;
+  }> {
+    const response = await this.client.get('/api/v1/admin/llm/routing');
+    return response.data;
+  }
+
+  async setDefaultLLMRoute(route: { provider: string; model: string | null } | null): Promise<void> {
+    const response = await this.client.post('/api/v1/admin/llm/routing', { default_route: route });
+    if (!response.data.updated?.default_route) throw new Error('Could not save the LLM default');
+  }
+
   async listLLMModels(): Promise<{ models: string[]; default_model?: string }>{
     const response = await this.client.get('/api/v1/admin/llm/models');
     return response.data;

@@ -40,9 +40,13 @@ from app.services import llm_truncation
 from app.services.llm_concurrency import llm_slot
 from app.services.llm_provider_catalog import ResolvedConnection
 from app.services.llm_routing import (
+    DefaultLLMRoute,
+    apply_default_route,
     coerce_routing_config,
     compute_attempt_tiers,
     prefers_deepseek,
+    resolve_default_route,
+    resolve_effective_provider_model,
     resolve_tier_overrides,
 )
 from app.utils.exceptions import LLMServiceError
@@ -577,28 +581,11 @@ class LLMService:
             raise TypeError(
                 "generate_response requires `query` (or `prompt` / `user_message`)."
             )
+        _LAST_CALL.set(None)
 
-        # Best-effort: if a DB session and user_id are provided, auto-load per-user LLM preferences.
-        # This keeps user settings applied even when call sites don't explicitly pass `user_settings=`.
-        if user_settings is None and user_id is not None and db is not None:
-            try:
-                from uuid import UUID as _UUID
-
-                from sqlalchemy import select as _select
-
-                from app.models.memory import UserPreferences as _UserPreferences
-
-                uid = user_id
-                if isinstance(uid, str):
-                    uid = _UUID(uid)
-                prefs_res = await db.execute(
-                    _select(_UserPreferences).where(_UserPreferences.user_id == uid)
-                )
-                prefs = prefs_res.scalar_one_or_none()
-                if prefs is not None:
-                    user_settings = UserLLMSettings.from_preferences(prefs)
-            except Exception:
-                pass
+        if user_settings is None:
+            user_settings = await load_user_llm_settings(db, user_id)
+        default_route = await resolve_default_route()
 
         routing_origin = None
         if isinstance(routing, dict):
@@ -638,17 +625,29 @@ class LLMService:
             tier_provider, tier_model = await _tier_overrides(attempt_tier)
 
             attempt_provider = provider or tier_provider
+            attempt_model = model or tier_model
+            effective = resolve_effective_provider_model(
+                system_provider=self.provider,
+                system_default_model=self.default_model,
+                feature_default_model=None,
+                user_settings=user_settings,
+                task_type=task_type,
+                model=attempt_model,
+                provider_override=attempt_provider,
+                api_url_override=api_url,
+                api_key_override=api_key,
+                prefer_deepseek=prefer_deepseek,
+                default_route=default_route,
+            )
+            health_key = self._health_key(
+                provider=effective["provider_used"], api_url=effective["api_url"]
+            )
             # If this provider/api_url recently failed, skip it and try the next tier.
             try:
-                hk = self._health_key(
-                    provider=str(attempt_provider or ""), api_url=api_url
-                )
-                if not await self._is_healthy(hk):
+                if not await self._is_healthy(health_key):
                     continue
             except Exception:
                 pass
-
-            attempt_model = model or tier_model
 
             attempt_provider_source = None
             if provider:
@@ -711,6 +710,7 @@ class LLMService:
                     },
                     timeout_seconds=timeout_seconds,
                     max_tokens_cap=max_tokens_cap,
+                    default_route=default_route,
                 )
                 self._record_call_snapshot(
                     db,
@@ -757,11 +757,8 @@ class LLMService:
                     snapshot_context=snapshot_context,
                 )
                 try:
-                    k = self._health_key(
-                        provider=str(attempt_provider or ""), api_url=api_url
-                    )
                     await self._mark_unhealthy(
-                        k, cooldown_seconds=cooldown_seconds, reason=str(e)
+                        health_key, cooldown_seconds=cooldown_seconds, reason=str(e)
                     )
                 except Exception:
                     pass
@@ -838,6 +835,9 @@ class LLMService:
                 messages.append({"role": "system", "content": system_prompt})
             messages.append({"role": "user", "content": user_message})
 
+        if user_settings is None:
+            user_settings = await load_user_llm_settings(db, user_id)
+        default_route = await resolve_default_route()
         routing_cfg = coerce_routing_config(routing)
         tier = routing_cfg.get("tier")
         fallback_tiers = (
@@ -863,11 +863,13 @@ class LLMService:
             effective_model = model
             effective_temperature = temperature
             effective_max_tokens = max_tokens
+            provider_chosen = False
 
             if user_settings and user_settings.has_custom_settings():
                 conn = user_settings.connection_for_task(task_type)
                 if conn.provider:
                     effective_provider = conn.provider
+                provider_chosen = conn.chosen_by_user
                 if effective_model is None:
                     effective_model = conn.model
                 if conn.api_url:
@@ -882,12 +884,21 @@ class LLMService:
             attempt_provider = provider or tier_provider
             if attempt_provider:
                 effective_provider = str(attempt_provider).strip().lower()
+                provider_chosen = True
             if api_url:
                 effective_api_url = str(api_url).strip() or None
             if api_key:
                 effective_api_key = str(api_key)
             if effective_model is None and tier_model:
                 effective_model = tier_model
+
+            effective_provider, effective_model, _ = apply_default_route(
+                default_route,
+                provider=effective_provider,
+                model=effective_model,
+                provider_chosen=provider_chosen,
+                has_connection_override=bool(effective_api_url or effective_api_key),
+            )
 
             # Only Ollama falls back to the system default model; external
             # providers use their own configured defaults.
@@ -1084,6 +1095,7 @@ class LLMService:
         routing_meta: Optional[Dict[str, Any]] = None,
         timeout_seconds: Optional[int] = None,
         max_tokens_cap: Optional[int] = None,
+        default_route: Optional[DefaultLLMRoute] = None,
     ) -> str:
         start_time = asyncio.get_event_loop().time()
         _LAST_CALL.set(None)
@@ -1129,6 +1141,22 @@ class LLMService:
                     effective_api_url = str(api_url_override).strip() or None
                 if api_key_override:
                     effective_api_key = str(api_key_override)
+
+                has_connection_override = bool(effective_api_url or effective_api_key)
+                used_default_provider = (
+                    default_route is not None
+                    and not provider_chosen
+                    and not has_connection_override
+                )
+                provided_model = model
+                effective_provider, model, provider_chosen = apply_default_route(
+                    default_route,
+                    provider=effective_provider,
+                    model=model,
+                    provider_chosen=provider_chosen,
+                    has_connection_override=has_connection_override,
+                )
+                used_default_model = not provided_model and bool(model)
 
                 # The system default model is for Ollama and for a bare
                 # custom URL, as on the structured path. Every external
@@ -1191,6 +1219,8 @@ class LLMService:
                         and getattr(user_settings, "provider", None)
                     ):
                         routing_decision["provider_source"] = "user_provider"
+                    elif used_default_provider:
+                        routing_decision["provider_source"] = "deployment_default_route"
                     else:
                         routing_decision["provider_source"] = "system_default_provider"
 
@@ -1209,6 +1239,8 @@ class LLMService:
                         routing_decision["model_source"] = "user_model"
                     elif model and ams:
                         routing_decision["model_source"] = ams
+                    elif used_default_model:
+                        routing_decision["model_source"] = "deployment_default_route"
                     else:
                         # If we had to fall back to feature/system defaults, infer based on prior steps.
                         routing_decision["model_source"] = "default"
@@ -1257,7 +1289,11 @@ class LLMService:
                     prefixes = _sdk_provider_model_prefixes[effective_provider]
                     native_model = (
                         model
-                        if model and str(model).lower().startswith(prefixes)
+                        if model
+                        and (
+                            used_default_model
+                            or str(model).lower().startswith(prefixes)
+                        )
                         else None
                     )
                     llm_provider = _build_provider(

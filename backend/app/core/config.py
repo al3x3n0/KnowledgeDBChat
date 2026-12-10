@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     # refused that said nothing about configuration. Failing on a missing
     # DEEPSEEK_API_KEY at least names what is missing.
     LLM_PROVIDER: str = "deepseek"
+    # Optional provider/model JSON object. A saved admin fallback overrides it.
+    LLM_DEFAULT_ROUTE: Optional[dict[str, Optional[str]]] = None
     # Only used when LLM_PROVIDER is 'ollama'. Point it at an instance you run
     # yourself; nothing in the compose stacks serves this.
     OLLAMA_BASE_URL: str = "http://localhost:11434"

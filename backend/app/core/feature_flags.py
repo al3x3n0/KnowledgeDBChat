@@ -17,6 +17,7 @@ _FLAG_KEYS = {
 
 _STR_KEYS = {
     "llm_default_model": "feature:llm_default_model",
+    "llm_default_route": "feature:llm_default_route",
     "llm_provider_fast": "feature:llm_provider_fast",
     "llm_model_fast": "feature:llm_model_fast",
     "llm_provider_balanced": "feature:llm_provider_balanced",

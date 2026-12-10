@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 from collections import deque
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -77,6 +78,13 @@ from app.schemas.ldap import (
 from app.services import agent_sandbox_runtime
 from app.services.auth_service import require_admin
 from app.services.config_values import string_list
+from app.services.llm_provider_catalog import builtin_providers
+from app.services.llm_routing import (
+    DEFAULT_ROUTE_FLAG,
+    DefaultLLMRoute,
+    configured_default_route,
+    resolve_default_route_override,
+)
 from app.services.llm_service import LLMService
 from app.services.vector_store import vector_store_service
 from app.tasks.ingestion_tasks import dry_run_source as dry_run_task
@@ -1696,7 +1704,7 @@ async def get_ollama_pull_status(
 
 @router.get("/llm/routing")
 async def get_llm_routing_settings(current_user: User = Depends(require_admin)):
-    """Get tier routing settings (runtime feature strings)."""
+    """Get the deployment fallback and per-tier routing settings."""
     keys = [
         "llm_default_model",
         "llm_provider_fast",
@@ -1712,6 +1720,13 @@ async def get_llm_routing_settings(current_user: User = Depends(require_admin)):
             out[k] = await get_feature_str(k)
         except Exception:
             out[k] = None
+    route = await resolve_default_route_override(get_feature_str)
+    out["default_route"] = asdict(route) if route else None
+    configured = configured_default_route()
+    out["configured_default_route"] = asdict(configured) if configured else None
+    out["default_route_providers"] = [
+        {"id": item["id"], "label": item["label"]} for item in builtin_providers()
+    ]
     return out
 
 
@@ -1719,7 +1734,7 @@ async def get_llm_routing_settings(current_user: User = Depends(require_admin)):
 async def set_llm_routing_settings(
     payload: dict, current_user: User = Depends(require_admin)
 ):
-    """Set tier routing settings (runtime feature strings)."""
+    """Set the deployment fallback and per-tier routing settings."""
     allowed = {
         "llm_default_model",
         "llm_provider_fast",
@@ -1730,6 +1745,14 @@ async def set_llm_routing_settings(
         "llm_model_deep",
     }
     updated = {}
+    if "default_route" in payload:
+        try:
+            route = DefaultLLMRoute.parse(payload["default_route"])
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        updated["default_route"] = await set_feature_str(
+            DEFAULT_ROUTE_FLAG, json.dumps(asdict(route) if route else None)
+        )
     for k, v in (payload or {}).items():
         if k not in allowed:
             continue

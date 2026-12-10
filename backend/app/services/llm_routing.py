@@ -11,11 +11,84 @@ implements the same selection logic for provider/model/api_url without making re
 
 from __future__ import annotations
 
+import asyncio
+import json
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from app.core.config import settings
 
 FeatureGetStr = Callable[[str], Awaitable[Any]]
+DEFAULT_ROUTE_FLAG = "llm_default_route"
+
+
+@dataclass(frozen=True)
+class DefaultLLMRoute:
+    provider: str
+    model: Optional[str] = None
+
+    @classmethod
+    def parse(cls, value: Any) -> Optional["DefaultLLMRoute"]:
+        from app.services.llm_provider_catalog import BUILTIN_IDS
+
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("default_route must be a provider/model object or null")
+        provider = value.get("provider")
+        model = value.get("model")
+        if not isinstance(provider, str) or provider.strip().lower() not in BUILTIN_IDS:
+            raise ValueError("default_route.provider must name a built-in LLM provider")
+        if model is not None and not isinstance(model, str):
+            raise ValueError("default_route.model must be a string")
+        return cls(provider.strip().lower(), (model or "").strip() or None)
+
+
+def configured_default_route() -> Optional[DefaultLLMRoute]:
+    try:
+        return DefaultLLMRoute.parse(settings.LLM_DEFAULT_ROUTE)
+    except ValueError:
+        return None
+
+
+async def resolve_default_route_override(
+    get_feature_str: Optional[FeatureGetStr] = None,
+) -> Optional[DefaultLLMRoute]:
+    if get_feature_str is None:
+        from app.core.feature_flags import get_str
+
+        get_feature_str = get_str
+    try:
+        raw = await asyncio.wait_for(get_feature_str(DEFAULT_ROUTE_FLAG), timeout=1)
+        return DefaultLLMRoute.parse(json.loads(raw)) if raw else None
+    except Exception:
+        # Routing remains available when the feature store is down or malformed.
+        return None
+
+
+async def resolve_default_route(
+    get_feature_str: Optional[FeatureGetStr] = None,
+) -> Optional[DefaultLLMRoute]:
+    return (
+        await resolve_default_route_override(get_feature_str)
+        or configured_default_route()
+    )
+
+
+def apply_default_route(
+    route: Optional[DefaultLLMRoute],
+    *,
+    provider: str,
+    model: Optional[str],
+    provider_chosen: bool,
+    has_connection_override: bool,
+) -> Tuple[str, Optional[str], bool]:
+    if route is None or has_connection_override:
+        return provider, model, provider_chosen
+    effective_provider = provider if provider_chosen else route.provider
+    if effective_provider == route.provider and not _to_str(model):
+        model = route.model
+    return effective_provider, model, True
 
 
 def prefers_deepseek(
@@ -164,6 +237,7 @@ def resolve_effective_provider_model(
     api_url_override: Optional[str],
     api_key_override: Optional[str] = None,
     prefer_deepseek: bool = False,
+    default_route: Optional[DefaultLLMRoute] = None,
 ) -> Dict[str, Any]:
     """Resolve effective provider/model/api_url exactly like runtime.
 
@@ -200,6 +274,14 @@ def resolve_effective_provider_model(
         effective_api_url = str(api_url_override).strip() or None
     if api_key_override:
         effective_api_key = str(api_key_override)
+
+    effective_provider, model, provider_chosen = apply_default_route(
+        default_route,
+        provider=effective_provider,
+        model=model,
+        provider_chosen=provider_chosen,
+        has_connection_override=bool(effective_api_url or effective_api_key),
+    )
 
     sdk_names = {"anthropic", "qwen", "kimi", "glm", "openai_compatible"}
     if effective_provider == "openai" and not effective_api_url:

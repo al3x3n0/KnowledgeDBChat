@@ -101,7 +101,11 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 api_key=self.api_key or "not-set",
                 base_url=self.base_url,
                 timeout=float(self.timeout_seconds),
-                **({"extra_headers": self.extra_headers} if self.extra_headers else {}),
+                **(
+                    {"default_headers": self.extra_headers}
+                    if self.extra_headers
+                    else {}
+                ),
             )
             clients[cache_key] = client
         return client

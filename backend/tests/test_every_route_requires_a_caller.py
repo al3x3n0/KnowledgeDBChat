@@ -22,6 +22,10 @@ pytestmark = pytest.mark.unit
 PUBLIC = {
     ("GET", "/"): "landing response",
     ("GET", "/health"): "liveness probe",
+    (
+        "GET",
+        "/api/v1/system/health",
+    ): "dependency health for probes and the UI degraded-mode banner; it answers anyone",
     ("POST", "/api/v1/auth/login"): "this is how a caller gets a token",
     ("POST", "/api/v1/auth/register"): "there is no account yet",
     ("GET", "/api/v1/auth/options"): "read by the sign-in page, before anyone signs in",

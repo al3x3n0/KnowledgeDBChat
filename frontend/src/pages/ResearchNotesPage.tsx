@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from 'react-query';
 import { FileText, Search, Trash2, Copy, Download, Plus, Tag, Eye, Quote, Server } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import type { BenchmarkSuite, ExperimentRun, ResearchNote } from '../types';
 import Button from '../components/common/Button';
@@ -24,6 +25,98 @@ import {
   summarizeOperatorInterventions,
   summarizeExperimentRun,
 } from '../utils/experimentRunSummary';
+
+// Keep the form mounted while the notes and experiment queries refresh.
+const CreateModal = ({ onClose }: { onClose: () => void }) => {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [title, setTitle] = useState('Research Note');
+  const [content, setContent] = useState('');
+  const [tags, setTags] = useState('hypotheses');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleCreate = async () => {
+    if (!title.trim() || !content.trim()) {
+      toast.error('Title and content are required');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const created = await apiClient.createResearchNote({
+        title: title.trim(),
+        content_markdown: content,
+        tags: tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      });
+      toast.success('Note created');
+      queryClient.invalidateQueries(['research-notes']);
+      onClose();
+      navigate(`/research-notes?note=${encodeURIComponent(created.id)}`);
+    } catch (e: any) {
+      toast.error(e?.message || 'Create failed');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+        <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">New Research Note</h2>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            ✕
+          </Button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div>
+            <label htmlFor="new-note-title" className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+            <input
+              id="new-note-title"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-note-tags" className="block text-sm font-medium text-gray-700 mb-1">Tags (comma-separated)</label>
+            <input
+              id="new-note-tags"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-note-content" className="block text-sm font-medium text-gray-700 mb-1">Content (Markdown)</label>
+            <textarea
+              id="new-note-content"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono"
+              rows={14}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="# Hypothesis\n\n..."
+            />
+          </div>
+        </div>
+
+        <div className="p-6 border-t border-gray-200 flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleCreate} disabled={isSubmitting}>
+            {isSubmitting ? 'Creating…' : 'Create Note'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const ResearchNotesPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -1337,92 +1430,6 @@ const ResearchNotesPage: React.FC = () => {
     }
   );
 
-  const CreateModal: React.FC = () => {
-    const [title, setTitle] = useState('Research Note');
-    const [content, setContent] = useState('');
-    const [tags, setTags] = useState('hypotheses');
-    const [isSubmitting, setIsSubmitting] = useState(false);
-
-    const handleCreate = async () => {
-      if (!title.trim() || !content.trim()) {
-        toast.error('Title and content are required');
-        return;
-      }
-      setIsSubmitting(true);
-      try {
-        const created = await apiClient.createResearchNote({
-          title: title.trim(),
-          content_markdown: content,
-          tags: tags
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean),
-        });
-        toast.success('Note created');
-        queryClient.invalidateQueries(['research-notes']);
-        setShowCreateModal(false);
-        navigate(`/research-notes?note=${encodeURIComponent(created.id)}`);
-      } catch (e: any) {
-        toast.error(e?.message || 'Create failed');
-      } finally {
-        setIsSubmitting(false);
-      }
-    };
-
-    return (
-      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-          <div className="p-6 border-b border-gray-200 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">New Research Note</h2>
-            <Button variant="ghost" size="sm" onClick={() => setShowCreateModal(false)}>
-              ✕
-            </Button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
-              <input
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Tags (comma-separated)</label>
-              <input
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                value={tags}
-                onChange={(e) => setTags(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Content (Markdown)</label>
-              <textarea
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono"
-                rows={14}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="# Hypothesis\n\n..."
-              />
-            </div>
-          </div>
-
-          <div className="p-6 border-t border-gray-200 flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreate} disabled={isSubmitting}>
-              {isSubmitting ? 'Creating…' : 'Create Note'}
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
   const notes = useMemo(() => data?.items || [], [data?.items]);
   const filteredNotes = useMemo(() => {
     if (!onlyCitationIssues) return notes;
@@ -2421,9 +2428,8 @@ const ResearchNotesPage: React.FC = () => {
                     </label>
                     <label className="flex items-center gap-2">
                       <span>Sources</span>
-                      <input
+                      <NumberInput
                         className="w-16 border border-gray-300 rounded px-2 py-1"
-                        type="number"
                         min={1}
                         max={25}
                         value={citationMaxSources}
@@ -2432,9 +2438,8 @@ const ResearchNotesPage: React.FC = () => {
                     </label>
                     <label className="flex items-center gap-2">
                       <span>Chunks/source</span>
-                      <input
+                      <NumberInput
                         className="w-16 border border-gray-300 rounded px-2 py-1"
-                        type="number"
                         min={1}
                         max={8}
                         value={citationChunksPerSource}
@@ -2540,9 +2545,8 @@ const ResearchNotesPage: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <label className="flex items-center gap-1 text-[11px] text-gray-600">
                         <span>Runs</span>
-                        <input
+                        <NumberInput
                           className="w-14 border border-gray-300 rounded px-2 py-1 text-[11px]"
-                          type="number"
                           min={1}
                           max={20}
                           value={experimentLoopMaxRuns}
@@ -2918,9 +2922,8 @@ const ResearchNotesPage: React.FC = () => {
                                 </label>
                                 <label className="block">
                                   <div className="text-[11px] font-medium text-gray-700">Window</div>
-                                  <input
+                                  <NumberInput
                                     className="mt-1 w-full border border-gray-300 rounded px-2 py-1 text-xs"
-                                    type="number"
                                     min={2}
                                     max={10}
                                     value={experimentStopMetricWindow}
@@ -2931,9 +2934,8 @@ const ResearchNotesPage: React.FC = () => {
                                 </label>
                                 <label className="block">
                                   <div className="text-[11px] font-medium text-gray-700">Min Δ</div>
-                                  <input
+                                  <NumberInput
                                     className="mt-1 w-full border border-gray-300 rounded px-2 py-1 text-xs"
-                                    type="number"
                                     step="0.0001"
                                     value={experimentStopMetricMinImprovement}
                                     onChange={(e) => setExperimentStopMetricMinImprovement(Number(e.target.value) || 0)}
@@ -3927,7 +3929,7 @@ const ResearchNotesPage: React.FC = () => {
         </div>
       </div>
 
-      {showCreateModal && <CreateModal />}
+      {showCreateModal && <CreateModal onClose={() => setShowCreateModal(false)} />}
     </div>
   );
 };

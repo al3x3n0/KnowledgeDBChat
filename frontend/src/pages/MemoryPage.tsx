@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
@@ -610,8 +611,7 @@ const SettingsTab: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Periodic: min turns</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={100}
                   value={Number(draft.auto_memory_build_min_messages ?? 3)}
@@ -622,8 +622,7 @@ const SettingsTab: React.FC = () => {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Periodic: min minutes</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={1440}
                   value={Number(draft.auto_memory_build_min_minutes ?? 10)}
@@ -637,8 +636,7 @@ const SettingsTab: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Memories loaded per turn</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={50}
                   value={Number(draft.max_memories_per_session ?? 10)}
@@ -648,8 +646,7 @@ const SettingsTab: React.FC = () => {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Importance threshold (0.0-1.0)</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={1}
                   step={0.05}

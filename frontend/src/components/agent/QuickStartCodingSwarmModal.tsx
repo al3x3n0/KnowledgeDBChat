@@ -14,6 +14,7 @@ import {
   parseQuickStartCommands,
   parseSafeRelativeFilePaths,
 } from '../../pages/autonomousAgentQuickStarts';
+import NumberInput from '../common/NumberInput';
 import Button from '../common/Button';
 
 export const QuickStartCodingSwarmModal: React.FC<{
@@ -308,8 +309,7 @@ export const QuickStartCodingSwarmModal: React.FC<{
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Max agents</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={4}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"

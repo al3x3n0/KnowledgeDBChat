@@ -59,9 +59,17 @@ from app.services.agent_tools import AGENT_TOOLS, validate_tool_params
 from app.services.arxiv_search_service import ArxivSearchService
 from app.services.auth_service import is_admin
 from app.services.config_values import bounded_int, like_literal, parse_date, parse_uuid
+from app.services.document_deletion import (
+    MAX_BATCH_DELETE,
+    DocumentDeletionError,
+    deletion_actor,
+    deletion_candidates,
+    document_for_deletion,
+)
 from app.services.document_service import DocumentService
 from app.services.llm_service import LLMService, UserLLMSettings, load_user_llm_settings
 from app.services.memory_service import MemoryService
+from app.services.persona_service import persona_service
 from app.services.vector_store import VectorStore, vector_store_service
 from app.utils.background import spawn
 from app.utils.per_loop import PerLoop
@@ -1021,6 +1029,8 @@ Guidelines:
   say so and stop there. Never describe what it "would" or "should" have
   returned: an expected output presented beside a failed run reads as a result.
 - If a confirmation is required (like for deletion), ask the user to confirm
+- For a pending presentation, say it is being generated. Chat shows the
+  download button when it is ready. Never invent a file path or download link.
 - Use any relevant user context from memories to personalize your response
 - Keep the response concise but informative
 - Use markdown formatting when appropriate
@@ -1750,6 +1760,8 @@ Your response:"""
         )
         return {
             "presentation_job_id": str(job.id),
+            "title": job.title,
+            "status": job.status,
             "source_id": str(src.id),
             "source_document_ids": source_document_ids,
         }
@@ -2015,19 +2027,20 @@ Your response:"""
             }
 
     async def _tool_delete_document(
-        self, params: Dict[str, Any], db: AsyncSession
+        self, params: Dict[str, Any], db: AsyncSession, *, user_id: UUID
     ) -> Dict[str, Any]:
         """Delete a document (requires confirmation)."""
         document_id = params.get("document_id")
         confirm = params.get("confirm", False)
 
-        try:
-            doc_uuid = UUID(document_id)
-        except (ValueError, TypeError, AttributeError):
+        doc_uuid = parse_uuid(document_id)
+        if doc_uuid is None:
             return {"error": f"Invalid document ID: {document_id}"}
 
-        # Get document info first
-        document = await self.document_service.get_document(doc_uuid, db)
+        try:
+            document = await document_for_deletion(db, doc_uuid, user_id)
+        except DocumentDeletionError as exc:
+            return {"error": str(exc), "status_code": exc.status_code}
         if not document:
             return {"error": f"Document not found: {document_id}"}
 
@@ -2046,7 +2059,7 @@ Your response:"""
             title = document.title
             left_behind: List[str] = []
             success = await self.document_service.delete_document(
-                doc_uuid, db, warnings=left_behind
+                doc_uuid, db, user_id=user_id, warnings=left_behind
             )
             if success:
                 result = {
@@ -2064,6 +2077,8 @@ Your response:"""
                 return result
             else:
                 return {"error": f"Failed to delete document '{document.title}'"}
+        except DocumentDeletionError as exc:
+            return {"error": str(exc), "status_code": exc.status_code}
         except Exception as e:
             return {"error": f"Error deleting document: {str(e)}"}
 
@@ -2278,16 +2293,10 @@ Your response:"""
             return {"error": "tags must be a list of strings"}
 
         try:
-            owner_display_name = None
-            try:
-                user_result = await db.execute(
-                    select(DbUser).where(DbUser.id == user_id)
-                )
-                user = user_result.scalar_one_or_none()
-                if user:
-                    owner_display_name = user.full_name or user.username or user.email
-            except Exception:
-                owner_display_name = None
+            user = await db.get(DbUser, user_id)
+            if user is None:
+                return {"error": "User not found"}
+            owner_display_name = user.full_name or user.username or user.email
 
             content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
             notes_source = (
@@ -2296,6 +2305,7 @@ Your response:"""
 
             # Create document in database
             document = Document(
+                owner_persona_id=await persona_service.owner_id_for_user(db, user_id),
                 title=title,
                 content=content,
                 content_hash=content_hash,
@@ -2582,7 +2592,7 @@ Your response:"""
             return {"error": f"Failed to get statistics: {str(e)}"}
 
     async def _tool_batch_delete_documents(
-        self, params: Dict[str, Any], db: AsyncSession
+        self, params: Dict[str, Any], db: AsyncSession, *, user_id: UUID
     ) -> Dict[str, Any]:
         """Delete multiple documents at once."""
         document_ids = params.get("document_ids", [])
@@ -2591,8 +2601,10 @@ Your response:"""
         if not document_ids or not isinstance(document_ids, list):
             return {"error": "No document IDs provided"}
 
-        if len(document_ids) > 50:
-            return {"error": "Cannot delete more than 50 documents at once"}
+        if len(document_ids) > MAX_BATCH_DELETE:
+            return {
+                "error": f"Cannot delete more than {MAX_BATCH_DELETE} documents at once"
+            }
 
         # Validate all IDs and get document info. An id that is malformed or
         # names nothing is reported, not dropped: the caller asked about it.
@@ -2600,17 +2612,22 @@ Your response:"""
         valid_ids = []
         not_found = []
 
-        for doc_id in document_ids:
-            try:
-                doc_uuid = UUID(doc_id)
-            except (ValueError, TypeError, AttributeError):
+        parsed = [(doc_id, parse_uuid(doc_id)) for doc_id in document_ids]
+        try:
+            user = await deletion_actor(db, user_id, refresh=False)
+            titles = await deletion_candidates(
+                db, user, document_ids=[key for _, key in parsed if key is not None]
+            )
+        except DocumentDeletionError as exc:
+            return {"error": str(exc), "status_code": exc.status_code}
+
+        for doc_id, doc_uuid in parsed:
+            if doc_uuid is None:
                 not_found.append({"id": str(doc_id), "reason": "Invalid document ID"})
-                continue
-            if doc_uuid in valid_ids:
+            elif doc_uuid in valid_ids:
                 continue  # the same document named twice is one document
-            document = await self.document_service.get_document(doc_uuid, db)
-            if document:
-                documents_info.append({"id": str(doc_uuid), "title": document.title})
+            elif doc_uuid in titles:
+                documents_info.append({"id": str(doc_uuid), "title": titles[doc_uuid]})
                 valid_ids.append(doc_uuid)
             else:
                 not_found.append({"id": str(doc_id), "reason": "Document not found"})
@@ -2637,7 +2654,7 @@ Your response:"""
             try:
                 left_behind: List[str] = []
                 success = await self.document_service.delete_document(
-                    doc_uuid, db, warnings=left_behind
+                    doc_uuid, db, user_id=user_id, warnings=left_behind
                 )
                 doc_id = str(doc_uuid)
                 if success:

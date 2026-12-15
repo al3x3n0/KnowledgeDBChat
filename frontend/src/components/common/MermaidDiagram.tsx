@@ -206,10 +206,10 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({
         </div>
       </div>
 
-      {/* Diagram */}
+      {/* Mermaid's default SVG export uses dark strokes on a transparent canvas. */}
       <div
         ref={containerRef}
-        className={`p-4 overflow-auto ${
+        className={`bg-[#fff] text-[#142235] p-4 overflow-auto ${
           isExpanded ? 'max-h-[80vh]' : 'max-h-96'
         }`}
         dangerouslySetInnerHTML={{ __html: svg }}

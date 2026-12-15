@@ -23,6 +23,12 @@ from app.agent_core.plugin_specs import NAME_PREFIX
 from app.models.tool_policy import ToolPolicy
 from app.models.user import User
 from app.services import viewer_access
+from app.services.config_values import parse_uuid
+from app.services.document_deletion import (
+    MAX_BATCH_DELETE,
+    DocumentDeletionError,
+    deletion_candidates,
+)
 from app.services.tool_registry import get_tool_metadata
 
 
@@ -240,6 +246,24 @@ async def evaluate_tool_policy(
         return ToolDecision(
             allowed=False, require_approval=False, denied_reason=refusal
         )
+
+    # An approval cannot confer ownership. Deny foreign targets before a
+    # pending request reaches the review inbox, including on approval replay.
+    if tool_args and tn in ("delete_document", "batch_delete_documents"):
+        values = (
+            [tool_args.get("document_id")]
+            if tn == "delete_document"
+            else tool_args.get("document_ids")
+        )
+        if isinstance(values, list) and len(values) <= MAX_BATCH_DELETE:
+            ids = [doc_id for value in values if (doc_id := parse_uuid(value))]
+            if ids:
+                try:
+                    await deletion_candidates(db, user, document_ids=ids)
+                except DocumentDeletionError as exc:
+                    return ToolDecision(
+                        allowed=False, require_approval=False, denied_reason=str(exc)
+                    )
 
     subject_clauses = [ToolPolicy.subject_type == "global"]
     if user is not None:

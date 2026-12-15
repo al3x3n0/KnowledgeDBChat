@@ -24,6 +24,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.document import Document
+from app.models.persona import Persona
 from app.services.agent_tool_dispatch import (
     AgentToolExecutionContext,
     build_autonomous_document_authoring_provider,
@@ -1243,6 +1244,8 @@ async def test_persist_to_kb_stores_the_whole_document(db_session, test_user):
         )
     ).scalar_one()
     assert "Prefetcher Study" in row.title
+    owner = await db_session.get(Persona, row.owner_persona_id)
+    assert owner.user_id == test_user.id
     assert _in_order(row.content, BODY["intro"], BODY["methods"], BODY["results"])
     assert row.source_id is not None
     assert row.extra_metadata["job_id"] == str(session.job.id)

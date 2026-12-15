@@ -215,23 +215,23 @@ const TemplateFillPage: React.FC = () => {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+        <h1 className="text-2xl font-bold text-gray-900">
           Template Fill
         </h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-sm text-gray-500">
           Upload a template document and select source materials to automatically fill it with AI-generated content.
         </p>
       </div>
 
       {/* Create New Job Section */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+      <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">
           Create New Job
         </h2>
 
         {/* Template Upload */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
             Template Document (DOCX)
           </label>
           <div className="flex items-center gap-4">
@@ -251,7 +251,7 @@ const TemplateFillPage: React.FC = () => {
               Select Template
             </Button>
             {templateFile && (
-              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+              <div className="flex items-center gap-2 text-sm text-gray-600">
                 <FileText className="w-4 h-4" />
                 {templateFile.name}
                 <button
@@ -267,7 +267,7 @@ const TemplateFillPage: React.FC = () => {
 
         {/* Source Documents */}
         <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
             Source Documents ({selectedDocuments.length} selected)
           </label>
           <Button
@@ -287,7 +287,7 @@ const TemplateFillPage: React.FC = () => {
                 return (
                   <span
                     key={docId}
-                    className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 rounded text-sm"
+                    className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-800 rounded text-sm"
                   >
                     {doc?.title || docId.slice(0, 8)}
                     <button
@@ -304,7 +304,7 @@ const TemplateFillPage: React.FC = () => {
 
           {/* Document selector modal */}
           {showDocumentSelector && (
-            <div className="mt-4 border border-gray-200 dark:border-gray-700 rounded-lg p-4 max-h-64 overflow-y-auto">
+            <div className="mt-4 border border-gray-200 rounded-lg p-4 max-h-64 overflow-y-auto">
               <div className="mb-3">
                 <Input
                   placeholder="Search documents..."
@@ -320,7 +320,7 @@ const TemplateFillPage: React.FC = () => {
                   {documents.map((doc) => (
                     <label
                       key={doc.id}
-                      className="flex items-center gap-2 p-2 hover:bg-gray-50 dark:hover:bg-gray-700 rounded cursor-pointer"
+                      className="flex items-center gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer"
                     >
                       <input
                         type="checkbox"
@@ -328,7 +328,7 @@ const TemplateFillPage: React.FC = () => {
                         onChange={() => toggleDocument(doc.id)}
                         className="rounded text-blue-500"
                       />
-                      <span className="text-sm text-gray-700 dark:text-gray-300 truncate">
+                      <span className="text-sm text-gray-700 truncate">
                         {doc.title}
                       </span>
                       <span className="text-xs text-gray-400 ml-auto">
@@ -372,15 +372,15 @@ const TemplateFillPage: React.FC = () => {
 
       {/* Active Job Progress */}
       {activeJobId && jobProgress && (
-        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-6">
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
           <div className="flex items-center gap-2 mb-2">
             <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
-            <span className="font-medium text-blue-700 dark:text-blue-300">
+            <span className="font-medium text-blue-700">
               Processing: {jobProgress.data?.stage || 'Starting...'}
             </span>
           </div>
           {jobProgress.data?.current_section && (
-            <p className="text-sm text-blue-600 dark:text-blue-400 mb-2">
+            <p className="text-sm text-blue-600 mb-2">
               Current section: {jobProgress.data.current_section}
               {jobProgress.data.section_index && jobProgress.data.total_sections && (
                 <span className="ml-2">
@@ -389,7 +389,7 @@ const TemplateFillPage: React.FC = () => {
               )}
             </p>
           )}
-          <div className="w-full bg-blue-200 dark:bg-blue-800 rounded-full h-2">
+          <div className="w-full bg-blue-200 rounded-full h-2">
             <div
               className="bg-blue-500 h-2 rounded-full transition-all duration-300"
               style={{ width: `${jobProgress.data?.progress || 0}%` }}
@@ -399,9 +399,9 @@ const TemplateFillPage: React.FC = () => {
       )}
 
       {/* Jobs List */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+      <div className="bg-white rounded-lg shadow">
+        <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-gray-900">
             Recent Jobs
           </h2>
           <Button variant="secondary" size="sm" onClick={() => refetchJobs()}>
@@ -414,20 +414,20 @@ const TemplateFillPage: React.FC = () => {
             <LoadingSpinner />
           </div>
         ) : jobsData?.jobs && jobsData.jobs.length > 0 ? (
-          <div className="divide-y divide-gray-200 dark:divide-gray-700">
+          <div className="divide-y divide-gray-200">
             {jobsData.jobs.map((job) => (
               <div
                 key={job.id}
-                className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                className="p-4 hover:bg-gray-50"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     {getStatusIcon(job.status)}
                     <div>
-                      <p className="font-medium text-gray-900 dark:text-white">
+                      <p className="font-medium text-gray-900">
                         {job.template_filename}
                       </p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                      <p className="text-sm text-gray-500">
                         {getStatusLabel(job)}
                         {job.progress > 0 && job.status !== 'completed' && (
                           <span className="ml-2">({job.progress}%)</span>
@@ -466,7 +466,7 @@ const TemplateFillPage: React.FC = () => {
                   </div>
                 </div>
                 {job.error_message && (
-                  <p className="mt-2 text-sm text-red-500 dark:text-red-400">
+                  <p className="mt-2 text-sm text-red-500">
                     Error: {job.error_message}
                   </p>
                 )}
@@ -474,7 +474,7 @@ const TemplateFillPage: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-gray-500">
             No template jobs yet. Create one above!
           </div>
         )}

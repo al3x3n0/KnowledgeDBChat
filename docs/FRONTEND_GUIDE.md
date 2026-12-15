@@ -123,10 +123,10 @@ const { user, login, logout } = useAuth();
 
 **Components:** `SettingsPage` with tabbed interface
 
-- User profile management
-- Password change functionality
+- Local users with write access can edit or clear **Full Name** under **Profile**. Saving calls `PUT /api/v1/users/me/profile`.
+- Local users can change their password under **Security**. Directory users manage their name and password in the directory.
 - Notification preferences
-- Appearance settings (theme, language)
+- **Appearance** offers **Light**, **Dark**, and **System**. The same controls are available on the sign-in page and in the application header.
 - Admin-specific settings
 
 ## Component Library
@@ -168,6 +168,7 @@ const { user, login, logout } = useAuth();
 Main application layout with:
 - Responsive sidebar navigation
 - User profile section
+- A header button opens the document assistant. Minimizing the panel keeps the draft.
 - Mobile-friendly hamburger menu
 - Route-based active states
 
@@ -219,11 +220,16 @@ Real-time communication for:
 
 ## Styling & Theming
 
+### Theme selection
+
+**System** is the default and follows device changes while the page is open. Choosing a theme applies it immediately and saves the preference in this browser under `kdb.theme`. Tabs on the same origin stay in sync. If the browser blocks storage, the selection lasts until the page reloads.
+
+`public/index.html` sets `data-theme` and `color-scheme` on the document before React loads. `ThemeProvider` keeps both in sync after startup. The resolved theme is always `light` or `dark`.
+
 ### Tailwind CSS
-- Utility-first styling approach
-- Custom color palette
-- Responsive design utilities
-- Component-based styling
+- Define light and dark colors together in `tailwind.config.js`. Use `bg-surface` for panels, `bg-field` for editable controls and `text-gray-900` for their text. These utilities follow the active palette.
+- Use `Input` for labeled fields. The base rules in `src/index.css` also cover native controls, including inputs without a `type`. Check typed text, placeholders, focus, validation and disabled states in both themes.
+- Use `NumberInput` for required numeric settings and `JsonObjectField` for editable JSON objects. These controls preserve unfinished edits while the user types.
 
 ### Custom CSS
 - Chat bubble animations
@@ -235,7 +241,7 @@ Real-time communication for:
 - Consistent color scheme
 - Typography scale
 - Spacing system
-- Component variants (primary, secondary, ghost, danger)
+- Component variants (primary, solid, secondary, ghost, danger)
 
 ## Development Workflow
 
@@ -397,7 +403,6 @@ CMD ["nginx", "-g", "daemon off;"]
 ## Future Enhancements
 
 ### Planned Features
-- Dark mode support
 - Internationalization (i18n)
 - Advanced search filters
 - Bulk document operations

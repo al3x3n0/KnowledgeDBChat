@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document, DocumentChunk, DocumentSource
 from app.services.document_service import DocumentService
+from app.services.persona_service import persona_service
 
 SOURCE_NAME = "ArXiv Instant"
 
@@ -120,6 +121,7 @@ async def ingest_paper(
     if document is None:
         source = await _source(db, documents)
         document = Document(
+            owner_persona_id=await persona_service.owner_id_for_user(db, user_id),
             title=info["title"],
             content=content,
             content_hash=content_hash,

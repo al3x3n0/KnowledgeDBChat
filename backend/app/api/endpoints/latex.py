@@ -90,6 +90,7 @@ from app.services.bibtex import (
 from app.services.document_service import DocumentService
 from app.services.latex_compiler_service import LatexSafetyError, latex_compiler_service
 from app.services.llm_service import LLMService, load_user_llm_settings
+from app.services.persona_service import persona_service
 from app.services.search_service import search_service
 from app.services.storage_service import storage_service
 from app.services.unified_diff_service import apply_unified_diff_to_text
@@ -1644,6 +1645,9 @@ async def publish_latex_project(
                 await db.refresh(tex_doc)
             else:
                 tex_doc = Document(
+                    owner_persona_id=await persona_service.owner_id_for_user(
+                        db, project.user_id
+                    ),
                     title=f"{project.title} (LaTeX)",
                     content=project.tex_source or "",
                     content_hash=tex_hash,
@@ -1845,6 +1849,9 @@ async def publish_latex_project(
                     await db.refresh(pdf_doc)
                 else:
                     pdf_doc = Document(
+                        owner_persona_id=await persona_service.owner_id_for_user(
+                            db, project.user_id
+                        ),
                         title=f"{project.title} (PDF)",
                         content=extracted_text or "",
                         content_hash=pdf_hash,

@@ -38,6 +38,16 @@ describe('API Client', () => {
     expect(localStorage.getItem('access_token')).toBeNull();
   });
 
+  it('saves the name on the current account and leaves errors for the form to display', async () => {
+    const client = (apiClient as any).client;
+    const account = { full_name: 'Sam Lee', auth_provider: 'local' };
+    client.put.mockResolvedValueOnce({ data: account });
+    expect(await apiClient.updateMyProfile({ full_name: 'Sam Lee' })).toEqual(account);
+    expect(client.put).toHaveBeenCalledWith(
+      '/api/v1/users/me/profile', { full_name: 'Sam Lee' }, { suppressToast: true }
+    );
+  });
+
   it('fetches research program status from the admin endpoint', async () => {
     const client = (apiClient as any).client;
     const status = { loaded: [], failed: [{ name: 'broken', reason: 'missing dependency' }], disabled: ['other'] };

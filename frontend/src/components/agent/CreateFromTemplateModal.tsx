@@ -13,6 +13,8 @@ import { useNavigate } from 'react-router-dom';
 
 import type { AgentJobTemplate } from '../../types';
 import Button from '../common/Button';
+import { parseJsonObject } from '../common/JsonObjectField';
+import FallbackTiersInput from './FallbackTiersInput';
 
 interface CreateFromTemplateModalProps {
   template: AgentJobTemplate;
@@ -41,7 +43,11 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
     template.name === 'code_patch_proposer' ||
     isClaudeBackendTemplate ||
     (String(template.category || '').toLowerCase() === 'code' && templateRunner === 'code_patch_proposer');
-  const [selectedTargetSourceId, setSelectedTargetSourceId] = useState<string>('');
+  const config = React.useMemo(() => parseJsonObject(configText), [configText]);
+
+  const updateConfig = (patch: Record<string, unknown>) => {
+    if (config) setConfigText(JSON.stringify({ ...config, ...patch }, null, 2));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,20 +55,12 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
       toast.error('Name is required');
       return;
     }
-    let parsedConfig: any | undefined = undefined;
-    if (configText.trim()) {
-      try {
-        parsedConfig = JSON.parse(configText);
-      } catch (err) {
-        toast.error('Config must be valid JSON');
-        return;
-      }
-    }
+    if (!config) return;
     createFromTemplateMutation.mutate({
       template_id: template.id,
       name,
       goal: goal !== template.default_goal ? goal : undefined,
-      config: parsedConfig,
+      config: configText.trim() ? config : undefined,
     });
   };
 
@@ -116,36 +114,22 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
                 <label className="block text-sm font-medium text-gray-700 mb-1">Target code source</label>
                 <select
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                  value={selectedTargetSourceId}
+                  disabled={!config}
+                  value={String(config?.source_id || '')}
                   onChange={(e) => {
-                    const id = e.target.value;
-                    setSelectedTargetSourceId(id);
-                    try {
-                      const obj = configText.trim() ? JSON.parse(configText) : {};
-                      const next = { ...(obj || {}), source_id: id } as any;
-                      if (isClaudeBackendTemplate) {
-                        if (!next.search_query) next.search_query = 'backend';
-                        if (!Array.isArray(next.file_paths)) next.file_paths = [];
-                        if (!Array.isArray(next.commands)) next.commands = [];
-                        if (next.auto_commands_from_project_profile === undefined) {
-                          next.auto_commands_from_project_profile = true;
-                        }
-                        if (next.auto_commands_profile_max_files === undefined) {
-                          next.auto_commands_profile_max_files = 300;
-                        }
+                    const next: Record<string, unknown> = { source_id: e.target.value };
+                    if (isClaudeBackendTemplate && config) {
+                      if (!config.search_query) next.search_query = 'backend';
+                      if (!Array.isArray(config.file_paths)) next.file_paths = [];
+                      if (!Array.isArray(config.commands)) next.commands = [];
+                      if (config.auto_commands_from_project_profile === undefined) {
+                        next.auto_commands_from_project_profile = true;
                       }
-                      setConfigText(JSON.stringify(next, null, 2));
-                    } catch {
-                      const fallback: any = { source_id: id };
-                      if (isClaudeBackendTemplate) {
-                        fallback.search_query = 'backend';
-                        fallback.file_paths = [];
-                        fallback.commands = [];
-                        fallback.auto_commands_from_project_profile = true;
-                        fallback.auto_commands_profile_max_files = 300;
+                      if (config.auto_commands_profile_max_files === undefined) {
+                        next.auto_commands_profile_max_files = 300;
                       }
-                      setConfigText(JSON.stringify(fallback, null, 2));
                     }
+                    updateConfig(next);
                   }}
                 >
                   <option value="">Select a git source…</option>
@@ -169,35 +153,15 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
               </div>
             </div>
 
-            <div className="bg-gray-50 rounded-lg p-3">
+            <fieldset className="bg-gray-50 rounded-lg p-3" disabled={!config}>
               <div className="text-sm font-medium text-gray-700 mb-2">LLM Routing (applies to config JSON)</div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Tier</label>
                   <select
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                    value={(() => {
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        return String((obj as any)?.llm_tier || '');
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                    onChange={(e) => {
-                      const tier = e.target.value;
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const next = { ...(obj || {}) } as any;
-                        if (!tier) delete next.llm_tier;
-                        else next.llm_tier = tier;
-                        setConfigText(JSON.stringify(next, null, 2));
-                      } catch {
-                        const next: any = {};
-                        if (tier) next.llm_tier = tier;
-                        setConfigText(JSON.stringify(next, null, 2));
-                      }
-                    }}
+                    value={String(config?.llm_tier || '')}
+                    onChange={e => updateConfig({ llm_tier: e.target.value || undefined })}
                   >
                     <option value="">(default)</option>
                     <option value="fast">fast</option>
@@ -208,36 +172,9 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Fallback tiers (comma)</label>
-                  <input
-                    type="text"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                    value={(() => {
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        return String(((obj as any)?.llm_fallback_tiers || []).join(', '));
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      const arr = raw
-                        .split(',')
-                        .map((s) => s.trim())
-                        .filter(Boolean);
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const next = { ...(obj || {}) } as any;
-                        if (arr.length === 0) delete next.llm_fallback_tiers;
-                        else next.llm_fallback_tiers = arr;
-                        setConfigText(JSON.stringify(next, null, 2));
-                      } catch {
-                        const next: any = {};
-                        if (arr.length) next.llm_fallback_tiers = arr;
-                        setConfigText(JSON.stringify(next, null, 2));
-                      }
-                    }}
-                    placeholder="balanced, fast"
+                  <FallbackTiersInput
+                    tiers={Array.isArray(config?.llm_fallback_tiers) ? config.llm_fallback_tiers : []}
+                    onChange={tiers => updateConfig({ llm_fallback_tiers: tiers.length ? tiers : undefined })}
                   />
                 </div>
 
@@ -246,29 +183,8 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
                   <input
                     type="number"
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                    value={(() => {
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const v = (obj as any)?.llm_timeout_seconds;
-                        return v === undefined || v === null ? '' : String(v);
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const next = { ...(obj || {}) } as any;
-                        if (!v) delete next.llm_timeout_seconds;
-                        else next.llm_timeout_seconds = parseInt(v, 10);
-                        setConfigText(JSON.stringify(next, null, 2));
-                      } catch {
-                        const next: any = {};
-                        if (v) next.llm_timeout_seconds = parseInt(v, 10);
-                        setConfigText(JSON.stringify(next, null, 2));
-                      }
-                    }}
+                    value={String(config?.llm_timeout_seconds ?? '')}
+                    onChange={e => updateConfig({ llm_timeout_seconds: e.target.value ? e.target.valueAsNumber : undefined })}
                     min={2}
                     max={600}
                     placeholder="120"
@@ -280,46 +196,33 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
                   <input
                     type="number"
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                    value={(() => {
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const v = (obj as any)?.llm_max_tokens_cap;
-                        return v === undefined || v === null ? '' : String(v);
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      try {
-                        const obj = configText.trim() ? JSON.parse(configText) : {};
-                        const next = { ...(obj || {}) } as any;
-                        if (!v) delete next.llm_max_tokens_cap;
-                        else next.llm_max_tokens_cap = parseInt(v, 10);
-                        setConfigText(JSON.stringify(next, null, 2));
-                      } catch {
-                        const next: any = {};
-                        if (v) next.llm_max_tokens_cap = parseInt(v, 10);
-                        setConfigText(JSON.stringify(next, null, 2));
-                      }
-                    }}
+                    value={String(config?.llm_max_tokens_cap ?? '')}
+                    onChange={e => updateConfig({ llm_max_tokens_cap: e.target.value ? e.target.valueAsNumber : undefined })}
                     min={64}
                     max={20000}
                     placeholder="2000"
                   />
                 </div>
               </div>
-            </div>
+            </fieldset>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Config (JSON)</label>
+              <label htmlFor="template-config" className="block text-sm font-medium text-gray-700 mb-1">Config (JSON)</label>
               <textarea
+                id="template-config"
+                aria-invalid={!config}
+                aria-describedby={config ? undefined : 'template-config-error'}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono"
                 rows={6}
                 value={configText}
                 onChange={(e) => setConfigText(e.target.value)}
                 placeholder='{"key":"value"}'
               />
+              {!config && (
+                <p id="template-config-error" className="mt-1 text-xs text-red-700">
+                  Finish the JSON object to edit routing or create the job.
+                </p>
+              )}
               {template.name === 'code_patch_proposer' && (
                 <div className="mt-1 text-xs text-gray-500">
                   Required: <span className="font-mono">source_id</span> (UUID of a git document source).
@@ -331,7 +234,7 @@ export const CreateFromTemplateModal: React.FC<CreateFromTemplateModalProps> = (
               <Button type="button" variant="secondary" onClick={() => onClose()}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createFromTemplateMutation.isLoading}>
+              <Button type="submit" disabled={!config || createFromTemplateMutation.isLoading}>
                 {createFromTemplateMutation.isLoading ? 'Creating...' : 'Create Job'}
               </Button>
             </div>

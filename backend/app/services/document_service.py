@@ -21,6 +21,14 @@ from app.core.config import settings
 from app.models.document import Document, DocumentChunk, DocumentSource
 from app.models.persona import DocumentPersonaDetection
 from app.models.user import User
+from app.services.auth_service import is_admin
+from app.services.document_deletion import (
+    DocumentDeletionError,
+    can_delete_source_documents,
+    deletion_actor,
+    deletion_candidates,
+    document_for_deletion,
+)
 from app.services.job_dispatch import enqueue, send_now
 from app.services.llm_service import LLMService, UserLLMSettings
 from app.services.llm_service import last_call as llm_last_call
@@ -307,15 +315,13 @@ class DocumentService:
             )
 
             db.add(document)
-            await db.commit()
-            await db.refresh(document)
-
+            await db.flush()
             if owner_user:
                 await persona_service.assign_document_owner(
                     db, document, user=owner_user, platform_scope="file-upload"
                 )
-                await db.commit()
-                await db.refresh(document)
+            await db.commit()
+            await db.refresh(document)
 
             # Extract text content from temporary file
             # Save to temp file for text extraction (text processor needs file path)
@@ -750,14 +756,14 @@ class DocumentService:
         document_id: UUID,
         db: AsyncSession,
         *,
+        user_id: UUID,
         warnings: Optional[List[str]] = None,
-        user_id: Optional[UUID] = None,
     ) -> bool:
         """
         Delete a document and all associated data.
 
-        `user_id`, when the deletion is someone's, publishes document.deleted
-        for their event-triggered workflows.
+        The caller's account is required both for authorization and for
+        publishing document.deleted to their event-triggered workflows.
 
         The row is deleted even when its stored file or its vectors cannot
         be removed -- by design, so one broken store cannot pin a document
@@ -779,8 +785,7 @@ class DocumentService:
         Returns:
             True if deletion was successful, False otherwise
         """
-        result = await db.execute(select(Document).where(Document.id == document_id))
-        document = result.scalar_one_or_none()
+        document = await document_for_deletion(db, document_id, user_id, lock=True)
 
         if not document:
             logger.warning(f"Document {document_id} not found for deletion")
@@ -794,8 +799,22 @@ class DocumentService:
             # Ensure vector store is initialized
             await self._ensure_vector_store_initialized()
 
-            # Step 1: Delete from MinIO if file_path exists
-            if document.file_path:
+            # Generated repositories use a relative filename. LaTeX documents
+            # reference the project's own file. Neither belongs to this row.
+            source = document.source
+            if (
+                document.file_path
+                and source.source_type != "generated"
+                and (source.config or {}).get("type") != "latex_projects"
+                and not await db.scalar(
+                    select(Document.id)
+                    .where(
+                        Document.file_path == document.file_path,
+                        Document.id != document_id,
+                    )
+                    .limit(1)
+                )
+            ):
                 try:
                     logger.info(f"Deleting file from MinIO: {document.file_path}")
                     deleted = await storage_service.delete_file(document.file_path)
@@ -917,19 +936,29 @@ class DocumentService:
             return False
 
     async def delete_documents_by_source(
-        self, source_id: UUID, db: AsyncSession
+        self, source_id: UUID, db: AsyncSession, *, user_id: UUID
     ) -> int:
-        """Delete all documents for a specific source."""
-        result = await db.execute(
-            select(Document.id).where(Document.source_id == source_id)
-        )
-        document_ids = [row[0] for row in result.fetchall()]
+        """Check the complete source before the first irreversible deletion."""
+        source = await db.get(DocumentSource, source_id, populate_existing=True)
+        if source is None:
+            raise DocumentDeletionError(404, "Document source not found")
+        if source.source_type not in ("github", "gitlab"):
+            raise DocumentDeletionError(
+                400, "Bulk deletion only supported for Git sources"
+            )
+        user = await deletion_actor(db, user_id)
+        if not can_delete_source_documents(source, user):
+            raise DocumentDeletionError(403, "Not authorized to modify this source")
+
+        document_ids = await deletion_candidates(db, user, source_id=source_id)
         deleted = 0
         for doc_id in document_ids:
             try:
-                success = await self.delete_document(doc_id, db)
+                success = await self.delete_document(doc_id, db, user_id=user_id)
                 if success:
                     deleted += 1
+            except DocumentDeletionError:
+                raise
             except Exception as exc:
                 logger.warning(
                     f"Failed to delete document {doc_id} for source {source_id}: {exc}"
@@ -1238,8 +1267,13 @@ class DocumentService:
         logger.info(f"Updated document source: {source_id}")
         return source
 
-    async def delete_document_source(self, source_id: UUID, db: AsyncSession) -> bool:
+    async def delete_document_source(
+        self, source_id: UUID, db: AsyncSession, *, user_id: UUID
+    ) -> bool:
         """Delete a document source and all its documents."""
+        # This path cascades without visiting individual document guards.
+        if not is_admin(await deletion_actor(db, user_id)):
+            raise DocumentDeletionError(403, "Admin privileges required")
         result = await db.execute(
             select(DocumentSource).where(DocumentSource.id == source_id)
         )

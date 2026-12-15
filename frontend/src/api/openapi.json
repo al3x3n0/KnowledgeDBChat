@@ -20201,6 +20201,11 @@
             ],
             "title": "Author"
           },
+          "can_delete": {
+            "default": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "chunks": {
             "anyOf": [
               {
@@ -20481,6 +20486,11 @@
       "DocumentSourceResponse": {
         "description": "Schema for document source response.",
         "properties": {
+          "can_delete_documents": {
+            "default": false,
+            "title": "Can Delete Documents",
+            "type": "boolean"
+          },
           "config": {
             "title": "Config",
             "type": "object"
@@ -35124,6 +35134,29 @@
         "title": "ProcessingStatsResponse",
         "type": "object"
       },
+      "ProfileUpdate": {
+        "additionalProperties": false,
+        "description": "The only profile field a local account can edit.",
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          }
+        },
+        "required": [
+          "full_name"
+        ],
+        "title": "ProfileUpdate",
+        "type": "object"
+      },
       "ProviderTemplateOut": {
         "properties": {
           "api_url": {
@@ -44052,6 +44085,99 @@
         "title": "SectionInfo",
         "type": "object"
       },
+      "SessionUserResponse": {
+        "description": "Account settings for the signed-in user, omitted from user lists.",
+        "properties": {
+          "auth_provider": {
+            "default": "local",
+            "title": "Auth Provider",
+            "type": "string"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_verified": {
+            "title": "Is Verified",
+            "type": "boolean"
+          },
+          "last_login": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login"
+          },
+          "login_count": {
+            "title": "Login Count",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "email",
+          "full_name",
+          "role",
+          "is_active",
+          "is_verified",
+          "avatar_url",
+          "last_login",
+          "login_count",
+          "created_at"
+        ],
+        "title": "SessionUserResponse",
+        "type": "object"
+      },
       "SignInOptions": {
         "description": "What the sign-in page should offer.",
         "properties": {
@@ -45053,7 +45179,7 @@
             "type": "string"
           },
           "user": {
-            "$ref": "#/components/schemas/UserResponse"
+            "$ref": "#/components/schemas/SessionUserResponse"
           }
         },
         "required": [
@@ -50506,7 +50632,7 @@
     },
     "/api/v1/admin/llm/routing": {
       "get": {
-        "description": "Get tier routing settings (runtime feature strings).",
+        "description": "Get the deployment fallback and per-tier routing settings.",
         "operationId": "get_llm_routing_settings_api_v1_admin_llm_routing_get",
         "parameters": [
           {
@@ -50557,7 +50683,7 @@
         ]
       },
       "post": {
-        "description": "Set tier routing settings (runtime feature strings).",
+        "description": "Set the deployment fallback and per-tier routing settings.",
         "operationId": "set_llm_routing_settings_api_v1_admin_llm_routing_post",
         "parameters": [
           {
@@ -64404,7 +64530,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserResponse"
+                  "$ref": "#/components/schemas/SessionUserResponse"
                 }
               }
             },
@@ -96024,6 +96150,71 @@
           }
         ],
         "summary": "Update My Preferences",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/profile": {
+      "put": {
+        "description": "Update the signed-in user's display name.",
+        "operationId": "update_my_profile_api_v1_users_me_profile_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update My Profile",
         "tags": [
           "users"
         ]

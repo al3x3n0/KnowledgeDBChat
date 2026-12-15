@@ -19,6 +19,7 @@ import {
 import toast from 'react-hot-toast';
 
 import api from '../services/api';
+import ThemePicker from '../components/common/ThemePicker';
 import WorkflowEditor from '../components/workflows/WorkflowEditor';
 import WorkflowRunButton from '../components/workflows/WorkflowRunButton';
 import { useWorkflowStore } from '../components/workflows/useWorkflowStore';
@@ -241,23 +242,25 @@ const WorkflowEditorPage: React.FC = () => {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gray-100">
+    <div className="flex h-screen min-h-[26rem] flex-col bg-gray-100 supports-[height:100dvh]:h-[100dvh]">
       {/* Header */}
-      <header className="bg-white border-b px-4 py-2 flex items-center justify-between">
-        <div className="flex items-center space-x-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-surface px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
           <button
+            aria-label="Back to workflows"
             onClick={handleBack}
             className="p-2 text-gray-600 hover:bg-gray-100 rounded"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
 
-          <div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
             <input
               type="text"
+              aria-label="Workflow name"
               value={metadata.name}
               onChange={(e) => setMetadata({ name: e.target.value })}
-              className="text-lg font-medium bg-transparent border-none focus:ring-0 p-0"
+              className="rounded-md border-transparent bg-transparent px-2 py-1 text-lg font-medium hover:border-field-border focus:bg-field focus:ring-1"
               placeholder="Workflow name"
             />
             {isDirty && (
@@ -266,21 +269,24 @@ const WorkflowEditorPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ThemePicker compact />
           <button
             onClick={openSynthesisModal}
+            title="Generate workflow"
             className="flex items-center space-x-1 px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Generate</span>
+            <span className="sr-only sm:not-sr-only">Generate</span>
           </button>
 
           <button
             onClick={() => setShowSettings(true)}
+            title="Workflow settings"
             className="flex items-center space-x-1 px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded"
           >
             <Settings className="w-4 h-4" />
-            <span>Settings</span>
+            <span className="sr-only sm:not-sr-only">Settings</span>
           </button>
 
           {/* Validation status button */}
@@ -331,6 +337,7 @@ const WorkflowEditorPage: React.FC = () => {
               <h3 className="font-medium text-sm">Validation Issues</h3>
             </div>
             <button
+              aria-label="Close validation issues"
               onClick={() => setShowValidation(false)}
               className="p-1 text-gray-400 hover:text-gray-600"
             >
@@ -373,10 +380,11 @@ const WorkflowEditorPage: React.FC = () => {
       {/* Settings Modal */}
       {showSettings && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg bg-surface shadow-xl supports-[height:100dvh]:max-h-[90dvh]">
             <div className="flex items-center justify-between px-4 py-3 border-b">
               <h3 className="font-medium">Workflow Settings</h3>
               <button
+                aria-label="Close workflow settings"
                 onClick={() => setShowSettings(false)}
                 className="p-1 text-gray-500 hover:text-gray-700"
               >
@@ -387,10 +395,11 @@ const WorkflowEditorPage: React.FC = () => {
             <div className="p-4 space-y-4">
               {/* Name */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="workflow-name" className="block text-sm font-medium text-gray-700 mb-1">
                   Name
                 </label>
                 <input
+                  id="workflow-name"
                   type="text"
                   value={metadata.name}
                   onChange={(e) => setMetadata({ name: e.target.value })}
@@ -400,10 +409,11 @@ const WorkflowEditorPage: React.FC = () => {
 
               {/* Description */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="workflow-description" className="block text-sm font-medium text-gray-700 mb-1">
                   Description
                 </label>
                 <textarea
+                  id="workflow-description"
                   value={metadata.description}
                   onChange={(e) => setMetadata({ description: e.target.value })}
                   rows={3}
@@ -415,7 +425,7 @@ const WorkflowEditorPage: React.FC = () => {
               {/* Active toggle */}
               <div className="flex items-center justify-between">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700">
+                  <label htmlFor="workflow-active" className="block text-sm font-medium text-gray-700">
                     Active
                   </label>
                   <p className="text-xs text-gray-500">
@@ -423,13 +433,16 @@ const WorkflowEditorPage: React.FC = () => {
                   </p>
                 </div>
                 <button
+                  id="workflow-active"
+                  role="switch"
+                  aria-checked={metadata.isActive}
                   onClick={() => setMetadata({ isActive: !metadata.isActive })}
                   className={`relative w-12 h-6 rounded-full transition-colors ${
                     metadata.isActive ? 'bg-primary-600' : 'bg-gray-300'
                   }`}
                 >
                   <span
-                    className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                    className={`absolute top-1 w-4 h-4 bg-[#fff] rounded-full transition-transform ${
                       metadata.isActive ? 'left-7' : 'left-1'
                     }`}
                   />
@@ -438,10 +451,11 @@ const WorkflowEditorPage: React.FC = () => {
 
               {/* Trigger type */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="workflow-trigger" className="block text-sm font-medium text-gray-700 mb-1">
                   Trigger
                 </label>
                 <select
+                  id="workflow-trigger"
                   value={metadata.triggerConfig.type}
                   onChange={(e) =>
                     setMetadata({
@@ -460,10 +474,11 @@ const WorkflowEditorPage: React.FC = () => {
               {/* Schedule input */}
               {metadata.triggerConfig.type === 'schedule' && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="workflow-cron-schedule" className="block text-sm font-medium text-gray-700 mb-1">
                     Cron Schedule
                   </label>
                   <input
+                    id="workflow-cron-schedule"
                     type="text"
                     value={metadata.triggerConfig.schedule || ''}
                     onChange={(e) =>
@@ -483,10 +498,11 @@ const WorkflowEditorPage: React.FC = () => {
               {/* Event input */}
               {metadata.triggerConfig.type === 'event' && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="workflow-event-name" className="block text-sm font-medium text-gray-700 mb-1">
                     Event Name
                   </label>
                   <select
+                    id="workflow-event-name"
                     value={metadata.triggerConfig.event || ''}
                     onChange={(e) =>
                       setMetadata({
@@ -525,10 +541,11 @@ const WorkflowEditorPage: React.FC = () => {
       {/* Workflow Synthesis Modal */}
       {showSynthesis && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-surface shadow-xl supports-[height:100dvh]:max-h-[90dvh]">
             <div className="flex items-center justify-between px-4 py-3 border-b">
               <h3 className="font-medium">Generate Workflow</h3>
               <button
+                aria-label="Close workflow generator"
                 onClick={() => setShowSynthesis(false)}
                 className="p-1 text-gray-500 hover:text-gray-700"
               >
@@ -538,10 +555,11 @@ const WorkflowEditorPage: React.FC = () => {
 
             <div className="p-4 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="generate-workflow-name" className="block text-sm font-medium text-gray-700 mb-1">
                   Name (optional)
                 </label>
                 <input
+                  id="generate-workflow-name"
                   type="text"
                   value={synthesisName}
                   onChange={(e) => setSynthesisName(e.target.value)}
@@ -551,10 +569,11 @@ const WorkflowEditorPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="generate-workflow-description" className="block text-sm font-medium text-gray-700 mb-1">
                   Description
                 </label>
                 <textarea
+                  id="generate-workflow-description"
                   value={synthesisDescription}
                   onChange={(e) => setSynthesisDescription(e.target.value)}
                   rows={5}
@@ -577,10 +596,11 @@ const WorkflowEditorPage: React.FC = () => {
                 </label>
                 {synthesizeCustomTools && (
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                    <label htmlFor="workflow-preferred-custom-tool-type" className="block text-xs font-medium text-gray-700 mb-1">
                       Preferred custom tool type
                     </label>
                     <select
+                      id="workflow-preferred-custom-tool-type"
                       value={preferredSynthesisToolType}
                       onChange={(e) => setPreferredSynthesisToolType(e.target.value as any)}
                       className="w-full px-3 py-2 border rounded-lg text-sm"
@@ -605,6 +625,7 @@ const WorkflowEditorPage: React.FC = () => {
                 {exposeWorkflowAsTool && (
                   <input
                     type="text"
+                    aria-label="Workflow tool name"
                     value={workflowToolName}
                     onChange={(e) => setWorkflowToolName(e.target.value)}
                     className="w-full px-3 py-2 border rounded-lg text-sm"

@@ -15,6 +15,7 @@ interface WorkflowOption {
 }
 
 interface WorkflowSelectorProps {
+  id?: string;
   value?: string;
   onChange: (id: string) => void;
   excludeId?: string;
@@ -22,6 +23,7 @@ interface WorkflowSelectorProps {
 }
 
 const WorkflowSelector: React.FC<WorkflowSelectorProps> = ({
+  id,
   value,
   onChange,
   excludeId,
@@ -52,6 +54,7 @@ const WorkflowSelector: React.FC<WorkflowSelectorProps> = ({
   if (loading) {
     return (
       <select
+        id={id}
         disabled
         className="w-full px-2 py-1 text-sm border rounded bg-gray-100 text-gray-500"
       >
@@ -68,6 +71,7 @@ const WorkflowSelector: React.FC<WorkflowSelectorProps> = ({
 
   return (
     <select
+      id={id}
       value={value || ''}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}

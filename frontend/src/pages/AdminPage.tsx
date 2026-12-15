@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import { SystemHealth, SystemStats, Persona, AgentDefinition, AgentDefinitionCreate, AgentDefinitionUpdate, CapabilityInfo, AgentDefinitionSummary, ToolAudit } from '../types';
 import Button from '../components/common/Button';
@@ -1552,7 +1553,7 @@ const DataSourcesTab: React.FC = () => {
   const getSourceTypeIcon = (type: string) => {
     switch (type) {
       case 'gitlab': return <Database className="w-5 h-5 text-orange-500" />;
-      case 'github': return <Database className="w-5 h-5 text-black" />;
+      case 'github': return <Database className="w-5 h-5 text-gray-900" />;
       case 'confluence': return <Globe className="w-5 h-5 text-blue-500" />;
       case 'web': return <Globe className="w-5 h-5 text-green-500" />;
       case 'file': return <HardDrive className="w-5 h-5 text-gray-500" />;
@@ -1768,8 +1769,7 @@ const DataSourcesTab: React.FC = () => {
           </div>
           <div>
             <label className="text-sm font-medium text-gray-700 block mb-1">Max Pages / API Calls</label>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               className="w-full border rounded px-3 py-2 text-sm"
               value={githubForm.maxPages}

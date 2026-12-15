@@ -461,13 +461,13 @@ export interface paths {
         };
         /**
          * Get Llm Routing Settings
-         * @description Get tier routing settings (runtime feature strings).
+         * @description Get the deployment fallback and per-tier routing settings.
          */
         get: operations["get_llm_routing_settings_api_v1_admin_llm_routing_get"];
         put?: never;
         /**
          * Set Llm Routing Settings
-         * @description Set tier routing settings (runtime feature strings).
+         * @description Set the deployment fallback and per-tier routing settings.
          */
         post: operations["set_llm_routing_settings_api_v1_admin_llm_routing_post"];
         delete?: never;
@@ -11057,6 +11057,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update My Profile
+         * @description Update the signed-in user's display name.
+         */
+        put: operations["update_my_profile_api_v1_users_me_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflows": {
         parameters: {
             query?: never;
@@ -18881,6 +18901,11 @@ export interface components {
             /** Author */
             author: string | null;
             /**
+             * Can Delete
+             * @default false
+             */
+            can_delete: boolean;
+            /**
              * Chunks
              * @default []
              */
@@ -18962,6 +18987,11 @@ export interface components {
          * @description Schema for document source response.
          */
         DocumentSourceResponse: {
+            /**
+             * Can Delete Documents
+             * @default false
+             */
+            can_delete_documents: boolean;
             /** Config */
             config: Record<string, never>;
             /**
@@ -24796,6 +24826,14 @@ export interface components {
             /** Total Documents Last 7 Days */
             total_documents_last_7_days: number;
         };
+        /**
+         * ProfileUpdate
+         * @description The only profile field a local account can edit.
+         */
+        ProfileUpdate: {
+            /** Full Name */
+            full_name: string | null;
+        };
         /** ProviderTemplateOut */
         ProviderTemplateOut: {
             /** Api Url */
@@ -28205,6 +28243,45 @@ export interface components {
             supports_formats: string[];
         };
         /**
+         * SessionUserResponse
+         * @description Account settings for the signed-in user, omitted from user lists.
+         */
+        SessionUserResponse: {
+            /**
+             * Auth Provider
+             * @default local
+             */
+            auth_provider: string;
+            /** Avatar Url */
+            avatar_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Is Verified */
+            is_verified: boolean;
+            /** Last Login */
+            last_login: string | null;
+            /** Login Count */
+            login_count: number;
+            /** Role */
+            role: string;
+            /** Username */
+            username: string;
+        };
+        /**
          * SignInOptions
          * @description What the sign-in page should offer.
          */
@@ -28587,7 +28664,7 @@ export interface components {
             access_token: string;
             /** Token Type */
             token_type: string;
-            user: components["schemas"]["UserResponse"];
+            user: components["schemas"]["SessionUserResponse"];
         };
         /** ToolApprovalRequest */
         ToolApprovalRequest: {
@@ -37368,7 +37445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserResponse"];
+                    "application/json": components["schemas"]["SessionUserResponse"];
                 };
             };
             /** @description Validation Error */
@@ -52884,6 +52961,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_my_profile_api_v1_users_me_profile_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionUserResponse"];
                 };
             };
             /** @description Validation Error */

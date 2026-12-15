@@ -46,13 +46,14 @@ export const useKeyboardShortcuts = (
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!enabled) return;
+      if (!enabled || e.isComposing) return;
 
       // Check if we're in an input, textarea, or contenteditable element
       const target = e.target as HTMLElement;
       const isInputElement =
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
         target.isContentEditable;
 
       // Find matching shortcut

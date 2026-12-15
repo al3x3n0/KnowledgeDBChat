@@ -1,38 +1,96 @@
+const colors = require('tailwindcss/colors');
+const plugin = require('tailwindcss/plugin');
+
+// Keep Tailwind's opacity modifiers (e.g. bg-primary-500/10) working with
+// runtime colors. Each pair declares the light and dark values together.
+const light = { colorScheme: 'light' };
+const dark = { colorScheme: 'dark' };
+function pair(name, day, night) {
+  const rgb = (hex) => hex.slice(1).match(/../g).map(part => parseInt(part, 16)).join(' ');
+  light[`--${name}`] = rgb(day);
+  dark[`--${name}`] = rgb(night);
+  return `rgb(var(--${name}) / <alpha-value>)`;
+}
+
+// Low shades are surfaces and edges. High shades are foregrounds.
+const gray = {
+  50: pair('gray-50', '#f6f8fa', '#10171e'),
+  100: pair('gray-100', '#eef2f6', '#1e2a35'),
+  200: pair('gray-200', '#dfe5eb', '#2e3c49'),
+  300: pair('gray-300', '#c2cdd7', '#465766'),
+  400: pair('gray-400', '#576779', '#a1b1bf'),
+  500: pair('gray-500', '#526173', '#b0bfcd'),
+  600: pair('gray-600', '#435367', '#c1cfdb'),
+  700: pair('gray-700', '#344255', '#d4dfe8'),
+  800: pair('gray-800', '#223044', '#e5edf4'),
+  900: pair('gray-900', '#142235', '#f3f7fb'),
+};
+const primary = {
+  50: pair('primary-50', '#effbf6', '#102c2a'),
+  100: pair('primary-100', '#d8f5ea', '#153c36'),
+  200: pair('primary-200', '#a4e5ce', '#20574d'),
+  300: pair('primary-300', '#70d2b3', '#2c7867'),
+  400: pair('primary-400', '#239878', '#3eac91'),
+  500: pair('primary-500', '#078066', '#42cfaa'),
+  600: pair('primary-600', '#026b55', '#59dab5'),
+  700: pair('primary-700', '#005744', '#73e7c5'),
+  800: pair('primary-800', '#064839', '#9bf1d8'),
+  900: pair('primary-900', '#063b30', '#cafbea'),
+};
+
+// Status badges, notices and links use the same hues across the app.
+// Their tinted surfaces and ink change together. Solid fills carry white text.
+const tints = {};
+const ink = {};
+const fills = {};
+for (const hue of [
+  'red', 'rose', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald',
+  'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia',
+]) {
+  const scale = colors[hue];
+  tints[hue] = {
+    50: pair(`${hue}-50`, scale[50], scale[950]),
+    100: pair(`${hue}-100`, scale[100], scale[900]),
+    200: pair(`${hue}-200`, scale[200], scale[800]),
+    300: pair(`${hue}-300`, scale[300], scale[700]),
+  };
+  const text = pair(`${hue}-text`, scale[800], scale[200]);
+  const strong = pair(`${hue}-strong`, scale[900], scale[100]);
+  ink[hue] = {
+    100: text, 200: text, 300: text, 400: text, 500: text, 600: text,
+    700: text, 800: strong, 900: strong, 950: strong,
+  };
+  fills[hue] = { 600: scale[700], 700: scale[800] };
+}
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  darkMode: ['selector', '[data-theme="dark"]'],
   content: [
     "./src/**/*.{js,jsx,ts,tsx}",
   ],
   theme: {
     extend: {
       colors: {
-        // Terminal theme palette (dark UI, neon accents).
-        // Note: We intentionally invert the usual "50 is light" convention so existing
-        // usage like `bg-gray-50` + `text-gray-900` becomes dark-bg + light-text.
-        primary: {
-          50: '#07150f',
-          100: '#0a2016',
-          200: '#0e2f20',
-          300: '#12422b',
-          400: '#15623d',
-          500: '#18a161',
-          600: '#19c77b',
-          700: '#2dfc9a',
-          800: '#8dffbf',
-          900: '#d9ffe9',
-        },
-        gray: {
-          50: '#0b0f10',
-          100: '#0f1516',
-          200: '#162021',
-          300: '#1f2b2c',
-          400: '#415557',
-          500: '#6c8482',
-          600: '#9fb2ac',
-          700: '#c8d6cf',
-          800: '#e7f2ec',
-          900: '#f6fff9',
-        }
+        ...tints,
+        gray,
+        primary,
+        surface: pair('surface', '#ffffff', '#19242e'),
+        field: pair('field', '#ffffff', '#111b24'),
+        'field-border': pair('field-border', '#748394', '#738799'),
+      },
+      backgroundColor: {
+        ...fills,
+        // Existing bg-white panels and dialogs share the surface token.
+        white: 'rgb(var(--surface) / <alpha-value>)',
+        primary: { 600: '#078166', 700: '#035b49' },
+        gray: { 600: colors.slate[600], 700: colors.slate[700], 900: colors.slate[900] },
+      },
+      gradientColorStops: { white: 'rgb(var(--surface) / <alpha-value>)' },
+      textColor: {
+        ...ink,
+        gray: { 50: colors.gray[50], 300: gray[400] },
+        primary: { 500: primary[600] },
       },
       fontFamily: {
         // One family, two voices. `sans` carries prose and chrome; `mono` is
@@ -42,25 +100,12 @@ module.exports = {
         sans: ['IBM Plex Sans', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['IBM Plex Mono', 'Monaco', 'Consolas', 'monospace'],
       },
-      // Elevation, for a dark UI.
-      //
-      // A black shadow on a near-black ground is invisible, so height here is
-      // carried by the SURFACE first: each level is a lighter plane than the
-      // one under it, with a hairline to catch the edge and a soft ambient
-      // shadow underneath for separation. Use the `surface-*` utilities in
-      // index.css rather than reaching for these three pieces by hand.
       boxShadow: {
-        // Resting on the page: no lift, just a defined edge.
         'level-0': 'none',
-        // A card or panel.
-        'level-1': '0 1px 2px 0 rgb(0 0 0 / 0.40), 0 1px 3px 0 rgb(0 0 0 / 0.30)',
-        // A dropdown, popover, or a card being hovered.
-        'level-2': '0 4px 8px -2px rgb(0 0 0 / 0.50), 0 2px 4px -2px rgb(0 0 0 / 0.40)',
-        // A modal or a drawer, above everything.
-        'level-3': '0 16px 32px -8px rgb(0 0 0 / 0.65), 0 8px 16px -8px rgb(0 0 0 / 0.50)',
-        // The accent's own glow, for a live or focused element. Deliberately
-        // faint: it should register at the edge of vision, not announce itself.
-        'accent-glow': '0 0 0 1px rgb(24 161 97 / 0.35), 0 2px 12px -2px rgb(24 161 97 / 0.25)',
+        'level-1': '0 1px 3px rgb(0 10 24 / 0.09)',
+        'level-2': '0 4px 12px -3px rgb(0 10 24 / 0.16), 0 1px 3px rgb(0 10 24 / 0.09)',
+        'level-3': '0 16px 40px -8px rgb(0 10 24 / 0.24), 0 4px 12px rgb(0 10 24 / 0.12)',
+        'accent-glow': '0 0 0 3px rgb(var(--primary-500) / 0.18)',
       },
       transitionDuration: {
         // Three speeds, so timing is a decision rather than a default.
@@ -119,44 +164,35 @@ module.exports = {
           '100%': { backgroundPosition: '200% 0' },
         },
       },
-      // Markdown (`prose`) in this palette. The typography plugin colours
-      // prose from Tailwind's stock light-theme grays, not from `theme`, so
-      // a model's reply was #374151 text with #111827 headings and bold on
-      // a #0f1516 bubble: dark on dark. These map each prose role onto the
-      // inverted scale above, where a high number is the light end.
-      typography: ({ theme }) => ({
+      // The typography plugin defaults to fixed light-mode colors.
+      typography: {
         DEFAULT: {
           css: {
-            '--tw-prose-body': theme('colors.gray.800'),
-            '--tw-prose-headings': theme('colors.gray.900'),
-            '--tw-prose-lead': theme('colors.gray.700'),
-            '--tw-prose-links': theme('colors.primary.700'),
-            '--tw-prose-bold': theme('colors.gray.900'),
-            '--tw-prose-counters': theme('colors.gray.600'),
-            '--tw-prose-bullets': theme('colors.gray.500'),
-            '--tw-prose-hr': theme('colors.gray.300'),
-            '--tw-prose-quotes': theme('colors.gray.700'),
-            '--tw-prose-quote-borders': theme('colors.gray.400'),
-            '--tw-prose-captions': theme('colors.gray.600'),
-            '--tw-prose-kbd': theme('colors.gray.900'),
-            '--tw-prose-code': theme('colors.gray.900'),
-            '--tw-prose-pre-code': theme('colors.gray.800'),
-            '--tw-prose-pre-bg': theme('colors.gray.100'),
-            '--tw-prose-th-borders': theme('colors.gray.400'),
-            '--tw-prose-td-borders': theme('colors.gray.300'),
+            '--tw-prose-body': 'rgb(var(--gray-800))',
+            '--tw-prose-headings': 'rgb(var(--gray-900))',
+            '--tw-prose-lead': 'rgb(var(--gray-700))',
+            '--tw-prose-links': 'rgb(var(--primary-700))',
+            '--tw-prose-bold': 'rgb(var(--gray-900))',
+            '--tw-prose-counters': 'rgb(var(--gray-600))',
+            '--tw-prose-bullets': 'rgb(var(--gray-500))',
+            '--tw-prose-hr': 'rgb(var(--gray-300))',
+            '--tw-prose-quotes': 'rgb(var(--gray-700))',
+            '--tw-prose-quote-borders': 'rgb(var(--gray-400))',
+            '--tw-prose-captions': 'rgb(var(--gray-600))',
+            '--tw-prose-kbd': 'rgb(var(--gray-900))',
+            '--tw-prose-code': 'rgb(var(--gray-900))',
+            '--tw-prose-pre-code': 'rgb(var(--gray-800))',
+            '--tw-prose-pre-bg': 'rgb(var(--gray-100))',
+            '--tw-prose-th-borders': 'rgb(var(--gray-400))',
+            '--tw-prose-td-borders': 'rgb(var(--gray-300))',
           },
         },
-      }),
+      },
     },
   },
   plugins: [
     require('@tailwindcss/forms'),
     require('@tailwindcss/typography'),
+    plugin(({ addBase }) => addBase({ ':root': light, ':root[data-theme="dark"]': dark })),
   ],
 }
-
-
-
-
-
-

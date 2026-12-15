@@ -22,12 +22,13 @@ import {
   Shuffle,
   CheckCircle,
   XCircle,
-  ChevronDown,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import NumberInput from '../components/common/NumberInput';
 import api from '../services/api';
 import { AgentDefinitionSummary } from '../types';
 import JsonViewer from '../components/common/JsonViewer';
+import JsonObjectField, { JsonDrafts, useJsonDrafts } from '../components/common/JsonObjectField';
 import { PluginsPanel } from '../components/tools/PluginsPanel';
 import { SandboxSkillsPanel } from '../components/tools/SandboxSkillsPanel';
 import { useAuth } from '../contexts/AuthContext';
@@ -179,9 +180,9 @@ const ToolsPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6">
+    <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Custom Tools</h1>
           <p className="text-gray-600">
@@ -203,11 +204,12 @@ const ToolsPage: React.FC = () => {
       <MLflowConnectionsPanel onConnectionsChanged={loadTools} />
 
       {/* Search and Filter */}
-      <div className="flex items-center space-x-4 mb-6">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+      <div className="mb-6 flex flex-wrap gap-3">
+        <div className="relative min-w-0 flex-auto basis-56">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input
             type="text"
+            aria-label="Search tools"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search tools..."
@@ -216,21 +218,19 @@ const ToolsPage: React.FC = () => {
         </div>
 
         {/* Type filter */}
-        <div className="relative">
-          <select
-            value={filterType || ''}
-            onChange={(e) => setFilterType(e.target.value || null)}
-            className="appearance-none pl-4 pr-10 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 bg-white"
-          >
-            <option value="">All Types</option>
-            {Object.entries(TOOL_TYPES).map(([type, info]) => (
-              <option key={type} value={type}>
-                {info.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-        </div>
+        <select
+          aria-label="Filter by tool type"
+          value={filterType || ''}
+          onChange={(e) => setFilterType(e.target.value || null)}
+          className="rounded-lg border py-2 pl-4 focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="">All Types</option>
+          {Object.entries(TOOL_TYPES).map(([type, info]) => (
+            <option key={type} value={type}>
+              {info.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Loading state */}
@@ -455,6 +455,7 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
   onSave,
 }) => {
   const isEditing = !!tool;
+  const headers = useJsonDrafts();
   const [isSaving, setIsSaving] = useState(false);
 
   // Form state
@@ -508,6 +509,7 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
   const handleTypeChange = (newType: UserTool['tool_type']) => {
     setToolType(newType);
     if (!isEditing) {
+      headers.setDrafts({});
       setConfig(getDefaultConfig(newType));
     }
   };
@@ -556,13 +558,14 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h2 className="text-lg font-semibold">
             {isEditing ? 'Edit Tool' : 'Create Tool'}
           </h2>
           <button
+            aria-label="Close tool editor"
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700"
           >
@@ -571,14 +574,15 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-auto p-6 space-y-6">
+        <div className="flex-1 overflow-auto p-4 sm:p-6 space-y-6">
           {/* Basic info */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="tool-name" className="block text-sm font-medium text-gray-700 mb-1">
                 Name *
               </label>
               <input
+                id="tool-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -587,10 +591,11 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="tool-type" className="block text-sm font-medium text-gray-700 mb-1">
                 Type
               </label>
               <select
+                id="tool-type"
                 value={toolType}
                 onChange={(e) =>
                   handleTypeChange(e.target.value as UserTool['tool_type'])
@@ -614,10 +619,11 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="tool-description" className="block text-sm font-medium text-gray-700 mb-1">
               Description
             </label>
             <textarea
+              id="tool-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
@@ -633,7 +639,7 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
             </h3>
 
             {toolType === 'webhook' && (
-              <WebhookConfigEditor config={config} onChange={setConfig} />
+              <WebhookConfigEditor config={config} onChange={setConfig} headers={headers} />
             )}
             {toolType === 'transform' && (
               <TransformConfigEditor config={config} onChange={setConfig} />
@@ -648,10 +654,11 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
 
           {/* Parameters Schema */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="tool-parameters-schema" className="block text-sm font-medium text-gray-700 mb-1">
               Parameters Schema (JSON Schema)
             </label>
             <textarea
+              id="tool-parameters-schema"
               value={parametersSchema}
               onChange={(e) => setParametersSchema(e.target.value)}
               rows={5}
@@ -674,7 +681,7 @@ const ToolEditorModal: React.FC<ToolEditorModalProps> = ({
           </button>
           <button
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || headers.invalidKeys.length > 0}
             className="px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700 disabled:opacity-50"
           >
             {isSaving ? (
@@ -700,7 +707,8 @@ interface ConfigEditorProps {
   onChange: (config: Record<string, any>) => void;
 }
 
-const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
+const WebhookConfigEditor: React.FC<ConfigEditorProps & { headers: JsonDrafts }> = ({
+  headers,
   config,
   onChange,
 }) => {
@@ -710,10 +718,11 @@ const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <div>
-          <label className="block text-sm text-gray-600 mb-1">Method</label>
+          <label htmlFor="tool-method" className="block text-sm text-gray-600 mb-1">Method</label>
           <select
+            id="tool-method"
             value={config.method || 'POST'}
             onChange={(e) => updateField('method', e.target.value)}
             className="w-full px-3 py-2 border rounded-lg"
@@ -725,9 +734,10 @@ const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
             <option value="DELETE">DELETE</option>
           </select>
         </div>
-        <div className="col-span-3">
-          <label className="block text-sm text-gray-600 mb-1">URL</label>
+        <div className="sm:col-span-3">
+          <label htmlFor="tool-url" className="block text-sm text-gray-600 mb-1">URL</label>
           <input
+            id="tool-url"
             type="text"
             value={config.url || ''}
             onChange={(e) => updateField('url', e.target.value)}
@@ -738,27 +748,27 @@ const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
       </div>
 
       <div>
-        <label className="block text-sm text-gray-600 mb-1">
+        <label htmlFor="tool-headers" className="block text-sm text-gray-600 mb-1">
           Headers (JSON)
         </label>
-        <textarea
-          value={JSON.stringify(config.headers || {}, null, 2)}
-          onChange={(e) => {
-            try {
-              updateField('headers', JSON.parse(e.target.value));
-            } catch {}
-          }}
+        <JsonObjectField
+          id="tool-headers"
+          editor={headers}
+          field="headers"
+          label="Headers (JSON)"
+          value={config.headers}
+          onChange={value => updateField('headers', value)}
           rows={3}
-          className="w-full px-3 py-2 border rounded-lg font-mono text-sm"
           placeholder='{"Authorization": "Bearer {{input.token}}"}'
         />
       </div>
 
       <div>
-        <label className="block text-sm text-gray-600 mb-1">
+        <label htmlFor="tool-body-template" className="block text-sm text-gray-600 mb-1">
           Body Template (Jinja2)
         </label>
         <textarea
+          id="tool-body-template"
           value={config.body_template || ''}
           onChange={(e) => updateField('body_template', e.target.value)}
           rows={4}
@@ -767,12 +777,13 @@ const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-sm text-gray-600 mb-1">
+          <label htmlFor="tool-response-jsonpath" className="block text-sm text-gray-600 mb-1">
             Response JSONPath
           </label>
           <input
+            id="tool-response-jsonpath"
             type="text"
             value={config.response_path || ''}
             onChange={(e) => updateField('response_path', e.target.value)}
@@ -781,11 +792,11 @@ const WebhookConfigEditor: React.FC<ConfigEditorProps> = ({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-600 mb-1">
+          <label htmlFor="tool-timeout" className="block text-sm text-gray-600 mb-1">
             Timeout (seconds)
           </label>
-          <input
-            type="number"
+          <NumberInput
+            id="tool-timeout"
             value={config.timeout_seconds || 30}
             onChange={(e) =>
               updateField('timeout_seconds', parseInt(e.target.value))
@@ -811,10 +822,11 @@ const TransformConfigEditor: React.FC<ConfigEditorProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <label className="block text-sm text-gray-600 mb-1">
+        <label htmlFor="tool-transform-type" className="block text-sm text-gray-600 mb-1">
           Transform Type
         </label>
         <select
+          id="tool-transform-type"
           value={config.transform_type || 'jinja2'}
           onChange={(e) => updateField('transform_type', e.target.value)}
           className="w-full px-3 py-2 border rounded-lg"
@@ -825,8 +837,9 @@ const TransformConfigEditor: React.FC<ConfigEditorProps> = ({
       </div>
 
       <div>
-        <label className="block text-sm text-gray-600 mb-1">Template</label>
+        <label htmlFor="tool-template" className="block text-sm text-gray-600 mb-1">Template</label>
         <textarea
+          id="tool-template"
           value={config.template || ''}
           onChange={(e) => updateField('template', e.target.value)}
           rows={6}
@@ -853,8 +866,9 @@ const PythonConfigEditor: React.FC<ConfigEditorProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <label className="block text-sm text-gray-600 mb-1">Python Code</label>
+        <label htmlFor="tool-python-code" className="block text-sm text-gray-600 mb-1">Python Code</label>
         <textarea
+          id="tool-python-code"
           value={config.code || ''}
           onChange={(e) => updateField('code', e.target.value)}
           rows={10}
@@ -863,13 +877,13 @@ const PythonConfigEditor: React.FC<ConfigEditorProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-sm text-gray-600 mb-1">
+          <label htmlFor="python-tool-timeout" className="block text-sm text-gray-600 mb-1">
             Timeout (seconds)
           </label>
-          <input
-            type="number"
+          <NumberInput
+            id="python-tool-timeout"
             value={config.timeout_seconds || 30}
             onChange={(e) =>
               updateField('timeout_seconds', parseInt(e.target.value))
@@ -900,10 +914,11 @@ const LLMPromptConfigEditor: React.FC<ConfigEditorProps> = ({
   return (
     <div className="space-y-4">
       <div>
-        <label className="block text-sm text-gray-600 mb-1">
+        <label htmlFor="tool-system-prompt" className="block text-sm text-gray-600 mb-1">
           System Prompt
         </label>
         <textarea
+          id="tool-system-prompt"
           value={config.system_prompt || ''}
           onChange={(e) => updateField('system_prompt', e.target.value)}
           rows={3}
@@ -913,10 +928,11 @@ const LLMPromptConfigEditor: React.FC<ConfigEditorProps> = ({
       </div>
 
       <div>
-        <label className="block text-sm text-gray-600 mb-1">
+        <label htmlFor="tool-user-prompt-template" className="block text-sm text-gray-600 mb-1">
           User Prompt Template
         </label>
         <textarea
+          id="tool-user-prompt-template"
           value={config.user_prompt || ''}
           onChange={(e) => updateField('user_prompt', e.target.value)}
           rows={5}
@@ -925,12 +941,13 @@ const LLMPromptConfigEditor: React.FC<ConfigEditorProps> = ({
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
-          <label className="block text-sm text-gray-600 mb-1">
+          <label htmlFor="tool-output-format" className="block text-sm text-gray-600 mb-1">
             Output Format
           </label>
           <select
+            id="tool-output-format"
             value={config.output_format || 'text'}
             onChange={(e) => updateField('output_format', e.target.value)}
             className="w-full px-3 py-2 border rounded-lg"
@@ -940,10 +957,11 @@ const LLMPromptConfigEditor: React.FC<ConfigEditorProps> = ({
           </select>
         </div>
         <div>
-          <label className="block text-sm text-gray-600 mb-1">
+          <label htmlFor="tool-temperature" className="block text-sm text-gray-600 mb-1">
             Temperature
           </label>
           <input
+            id="tool-temperature"
             type="number"
             value={config.temperature ?? ''}
             onChange={(e) =>
@@ -960,8 +978,9 @@ const LLMPromptConfigEditor: React.FC<ConfigEditorProps> = ({
           />
         </div>
         <div>
-          <label className="block text-sm text-gray-600 mb-1">Max Tokens</label>
+          <label htmlFor="tool-max-tokens" className="block text-sm text-gray-600 mb-1">Max Tokens</label>
           <input
+            id="tool-max-tokens"
             type="number"
             value={config.max_tokens ?? ''}
             onChange={(e) =>
@@ -1121,7 +1140,7 @@ const ToolTesterModal: React.FC<ToolTesterModalProps> = ({ tool, onClose }) => {
         {/* Body */}
         <div className="flex-1 overflow-auto p-6 space-y-4">
           {/* Mode */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center rounded-lg border bg-gray-50 p-1">
               <button
                 type="button"
@@ -1139,9 +1158,10 @@ const ToolTesterModal: React.FC<ToolTesterModalProps> = ({ tool, onClose }) => {
               </button>
             </div>
             {runMode === 'agent' && (
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-600">Agent</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <label htmlFor="tool-test-agent" className="text-sm text-gray-600">Agent</label>
                 <select
+                  id="tool-test-agent"
                   value={agentId}
                   onChange={(e) => setAgentId(e.target.value)}
                   disabled={isAgentsLoading}
@@ -1160,10 +1180,11 @@ const ToolTesterModal: React.FC<ToolTesterModalProps> = ({ tool, onClose }) => {
 
           {/* Inputs */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="tool-test-inputs" className="block text-sm font-medium text-gray-700 mb-1">
               Test Inputs (JSON)
             </label>
             <textarea
+              id="tool-test-inputs"
               value={inputs}
               onChange={(e) => setInputs(e.target.value)}
               rows={6}
@@ -1174,10 +1195,11 @@ const ToolTesterModal: React.FC<ToolTesterModalProps> = ({ tool, onClose }) => {
 
           {runMode === 'agent' && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="tool-agent-prompt" className="block text-sm font-medium text-gray-700 mb-1">
                 Agent Prompt
               </label>
               <textarea
+                id="tool-agent-prompt"
                 value={agentPrompt}
                 onChange={(e) => setAgentPrompt(e.target.value)}
                 rows={5}

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from 'react-query';
 import { Loader2, ArrowLeft, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 
 type ReadingStatus = 'to-read' | 'reading' | 'done';
@@ -110,8 +111,7 @@ const ReadingListDetailPage: React.FC = () => {
                       <option value="reading">Reading</option>
                       <option value="done">Done</option>
                     </select>
-                    <input
-                      type="number"
+                    <NumberInput
                       value={it.priority}
                       onChange={(e) => updateItem(it.id, { priority: parseInt(e.target.value || '0', 10) })}
                       className="w-20 border border-gray-300 rounded-lg px-2 py-1 text-sm focus:ring-2 focus:ring-primary-500"

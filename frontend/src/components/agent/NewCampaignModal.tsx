@@ -21,6 +21,7 @@ import { Cpu, Loader2, Plus, Rocket, X } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../common/NumberInput';
 import { apiClient } from '../../services/api';
 import type { ResearchCampaign } from '../../types';
 import { CPU_CO_DESIGN_CAMPAIGN } from '../../utils/cpuCoDesignStudy';
@@ -251,8 +252,7 @@ const NewCampaignModal: React.FC<NewCampaignModalProps> = ({ onClose, onCreated 
             <span className="text-xs font-medium uppercase tracking-wide text-gray-500">
               Maximum agent jobs
             </span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={500}
               step={1}
@@ -286,8 +286,7 @@ const NewCampaignModal: React.FC<NewCampaignModalProps> = ({ onClose, onCreated 
               <div className="mt-2 flex items-end gap-4">
                 <label className="block">
                   <span className="text-xs text-gray-500">Up to stages</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     aria-label="Up to stages"
                     min={1}
                     max={4}
@@ -298,8 +297,7 @@ const NewCampaignModal: React.FC<NewCampaignModalProps> = ({ onClose, onCreated 
                 </label>
                 <label className="block">
                   <span className="text-xs text-gray-500">Up to minutes</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     aria-label="Up to minutes"
                     min={1}
                     max={120}

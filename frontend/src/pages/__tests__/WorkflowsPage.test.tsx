@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ThemeProvider } from '../../contexts/ThemeContext';
 
 import WorkflowExecutionHistoryPage from '../WorkflowExecutionHistoryPage';
 import WorkflowEditorPage from '../WorkflowEditorPage';
@@ -41,7 +42,7 @@ const renderPage = (initialEntry = '/workflows') =>
         <Routes>
           <Route path="/workflows" element={<WorkflowsPage />} />
           <Route path="/workflows/:workflowId/executions" element={<WorkflowExecutionHistoryPage />} />
-          <Route path="/workflows/:id/edit" element={<WorkflowEditorPage />} />
+          <Route path="/workflows/:id/edit" element={<ThemeProvider><WorkflowEditorPage /></ThemeProvider>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -142,6 +143,20 @@ describe('WorkflowsPage', () => {
     fireEvent.click(execution);
     expect(await screen.findByRole('heading', { name: /Compiler workflow · exec-queued/ })).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/workflows/executions/exec-queued', expect.anything());
+  });
+
+  test('keeps the workflow draft when changing themes in the full-screen editor', async () => {
+    renderPage('/workflows/workflow-1/edit');
+    const title = await screen.findByRole('textbox', { name: 'Workflow name' });
+    fireEvent.change(title, { target: { value: 'Draft workflow' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(title).toHaveValue('Draft workflow');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Draft workflow');
+    expect(screen.getByRole('switch', { name: 'Active' })).toBeChecked();
+    expect(api.put).not.toHaveBeenCalled();
+    localStorage.removeItem('kdb.theme');
   });
 
   test('opens the queued execution from the editor without leaving or saving the draft', async () => {

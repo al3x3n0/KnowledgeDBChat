@@ -8,6 +8,7 @@
 import { XCircle } from 'lucide-react';
 import React, { useState } from 'react';
 
+import NumberInput from '../common/NumberInput';
 import Button from '../common/Button';
 
 interface InboxMonitorModalProps {
@@ -109,8 +110,7 @@ export const InboxMonitorModal: React.FC<InboxMonitorModalProps> = ({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Interval (minutes)</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={1440}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -187,8 +187,7 @@ export const InboxMonitorModal: React.FC<InboxMonitorModalProps> = ({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Max KB docs / run</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={50}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -198,8 +197,7 @@ export const InboxMonitorModal: React.FC<InboxMonitorModalProps> = ({
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Max papers / run</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={50}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"

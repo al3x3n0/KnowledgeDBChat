@@ -7,6 +7,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import LoginPage from '../LoginPage';
 import { AuthProvider } from '../../contexts/AuthContext';
+import { ThemeProvider } from '../../contexts/ThemeContext';
 
 // Mock the auth context
 jest.mock('../../contexts/AuthContext', () => ({
@@ -35,9 +36,11 @@ const options = apiClient.getSignInOptions as jest.Mock;
 const renderWithRouter = (component: React.ReactElement) => {
   return render(
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <AuthProvider>
-        {component}
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          {component}
+        </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 };
@@ -65,6 +68,17 @@ describe('LoginPage', () => {
     expect(screen.getByText(/create your account/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create account/i })).toBeInTheDocument();
+  });
+
+  it('preserves the sign-in fields while changing theme', async () => {
+    renderWithRouter(<LoginPage />);
+    await waitFor(() => expect(options).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'testuser' } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'draft' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(screen.getByLabelText(/username/i)).toHaveValue('testuser');
+    expect(screen.getByLabelText(/^password$/i)).toHaveValue('draft');
   });
 
   it('validates required fields in login form', async () => {

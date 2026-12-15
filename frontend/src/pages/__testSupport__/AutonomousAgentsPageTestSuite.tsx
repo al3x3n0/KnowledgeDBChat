@@ -43,6 +43,7 @@ const mockSocket = () =>
 
 jest.mock('../../services/api', () => ({
   apiClient: {
+    getMyPluginUi: jest.fn(),
     listAgentJobs: jest.fn(),
     getAgentJob: jest.fn(),
     // The job detail panel mounts an evidence section and a workspace window,
@@ -748,6 +749,7 @@ export const registerAutonomousAgentsPageTests = (shardIndex: number, shardCount
         },
       },
     });
+    apiClient.getMyPluginUi.mockResolvedValue({ plugins: [] });
     apiClient.listAgentJobs.mockResolvedValue({
       jobs: [job, cleanJob, fallbackJob, unresolvedRecoveryJob],
       total: 4,
@@ -6501,6 +6503,16 @@ export const registerAutonomousAgentsPageTests = (shardIndex: number, shardCount
 
     fireEvent.click(screen.getByText('Edit'));
     fireEvent.change(screen.getByDisplayValue('Bug Triage Default'), { target: { value: 'Bug Triage Primary' } });
+    const commands = screen.getByPlaceholderText('Default commands, one per line');
+    const paths = screen.getByPlaceholderText('Default file paths, one per line');
+    fireEvent.change(commands, { target: { value: 'npm test\nnpm ' } });
+    expect(commands).toHaveValue('npm test\nnpm ');
+    fireEvent.change(commands, { target: { value: 'npm test\nnpm run build\n' } });
+    fireEvent.change(paths, { target: { value: '../invalid' } });
+    expect(paths).toHaveValue('../invalid');
+    expect(screen.getByText('Save profile')).toBeDisabled();
+    fireEvent.change(paths, { target: { value: 'src/main.ts\n' } });
+    expect(paths).toHaveValue('src/main.ts\n');
     fireEvent.click(screen.getByText('Save profile'));
 
     await waitFor(() => {
@@ -6508,6 +6520,8 @@ export const registerAutonomousAgentsPageTests = (shardIndex: number, shardCount
         'profile-bug-default',
         expect.objectContaining({
           title: 'Bug Triage Primary',
+          default_commands: ['npm test', 'npm run build'],
+          default_file_paths: ['src/main.ts'],
           preset_key: 'bug_triage_swarm',
           is_default: true,
         })

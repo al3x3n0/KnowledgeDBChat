@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 
 import type { AgentJobCreate, AgentJobType } from '../../types';
 import Button from '../common/Button';
+import FallbackTiersInput from './FallbackTiersInput';
 
 interface CreateJobModalProps {
   onClose: () => void;
@@ -89,23 +90,27 @@ export const CreateJobModal: React.FC<CreateJobModalProps> = ({ onClose, createM
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Max Iterations</label>
+                <label htmlFor="job-iterations" className="block text-sm font-medium text-gray-700 mb-1">Max Iterations</label>
                 <input
+                  id="job-iterations"
                   type="number"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                  value={formData.max_iterations}
-                  onChange={(e) => setFormData({ ...formData, max_iterations: parseInt(e.target.value) })}
+                  value={formData.max_iterations ?? ''}
+                  onChange={(e) => setFormData({ ...formData, max_iterations: e.target.value ? e.target.valueAsNumber : undefined })}
+                  required
                   min={1}
                   max={1000}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Max Runtime (min)</label>
+                <label htmlFor="job-runtime" className="block text-sm font-medium text-gray-700 mb-1">Max Runtime (min)</label>
                 <input
+                  id="job-runtime"
                   type="number"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                  value={formData.max_runtime_minutes}
-                  onChange={(e) => setFormData({ ...formData, max_runtime_minutes: parseInt(e.target.value) })}
+                  value={formData.max_runtime_minutes ?? ''}
+                  onChange={(e) => setFormData({ ...formData, max_runtime_minutes: e.target.value ? e.target.valueAsNumber : undefined })}
+                  required
                   min={1}
                   max={480}
                 />
@@ -141,25 +146,14 @@ export const CreateJobModal: React.FC<CreateJobModalProps> = ({ onClose, createM
 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Fallback tiers (comma)</label>
-                  <input
-                    type="text"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                    value={String(((formData.config as any)?.llm_fallback_tiers || []).join(', '))}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      const arr = raw
-                        .split(',')
-                        .map((s) => s.trim())
-                        .filter(Boolean);
-                      const cfg = { ...((formData.config as any) || {}) };
-                      if (arr.length === 0) {
-                        delete (cfg as any).llm_fallback_tiers;
-                      } else {
-                        (cfg as any).llm_fallback_tiers = arr;
-                      }
-                      setFormData({ ...formData, config: cfg });
+                  <FallbackTiersInput
+                    tiers={formData.config?.llm_fallback_tiers || []}
+                    onChange={tiers => {
+                      const config = { ...formData.config };
+                      if (tiers.length) config.llm_fallback_tiers = tiers;
+                      else delete config.llm_fallback_tiers;
+                      setFormData({ ...formData, config });
                     }}
-                    placeholder="balanced, fast"
                   />
                 </div>
 

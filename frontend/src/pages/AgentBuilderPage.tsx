@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import {
   AgentDefinition,
@@ -37,6 +38,8 @@ import {
   CapabilityInfo,
 } from '../types';
 import Button from '../components/common/Button';
+import FallbackTiersInput from '../components/agent/FallbackTiersInput';
+import JsonObjectField, { JsonDrafts, parseJsonObject, useJsonDrafts } from '../components/common/JsonObjectField';
 
 type TabId = 'agents' | 'templates' | 'create';
 type AgentFilter = 'all' | 'active' | 'draft' | 'archived' | 'system' | 'mine';
@@ -690,18 +693,8 @@ const useAgentRoutingPreview = (params: {
     return () => window.clearTimeout(t);
   }, [params.routingJson]);
 
-  const parsed = React.useMemo(() => {
-    if (!debouncedJson.trim()) return null;
-    try {
-      const obj = JSON.parse(debouncedJson);
-      return obj && typeof obj === 'object' ? obj : null;
-    } catch {
-      return '__invalid_json__';
-    }
-  }, [debouncedJson]);
-
-  const jsonError = parsed === '__invalid_json__' ? 'Invalid JSON' : null;
-
+  const parsed = React.useMemo(() => parseJsonObject(debouncedJson), [debouncedJson]);
+  const jsonError = parsed ? null : 'Enter a valid JSON object.';
 
   const query = useQuery(
     ['agent-routing-preview', params.agentId, params.taskType, debouncedJson],
@@ -711,7 +704,7 @@ const useAgentRoutingPreview = (params: {
         `/agent/agents/${params.agentId}/routing-preview`,
         {
           task_type: params.taskType,
-          agent_routing_overrides: parsed && parsed !== '__invalid_json__' ? parsed : null,
+          agent_routing_overrides: debouncedJson.trim() ? parsed : null,
         }
       );
       return (res.data || null) as AgentRoutingPreviewResponse | null;
@@ -814,40 +807,39 @@ const RoutingDefaultsResolutionPreview: React.FC<{
   );
 };
 
+// Editing one option should retain other options saved under the old keys.
+function normalizeRoutingKeys(routing: Record<string, any>) {
+  const next = { ...routing };
+  for (const [alias, key] of [
+    ['llm_tier', 'tier'],
+    ['llm_fallback_tiers', 'fallback_tiers'],
+    ['llm_timeout_seconds', 'timeout_seconds'],
+    ['llm_max_tokens_cap', 'max_tokens_cap'],
+    ['llm_unhealthy_cooldown_seconds', 'cooldown_seconds'],
+  ]) {
+    if (next[key] === undefined && next[alias] !== undefined) next[key] = next[alias];
+    delete next[alias];
+  }
+  return next;
+}
+
 const RoutingDefaultsBuilder: React.FC<{
   value: string;
   onChange: (next: string) => void;
 }> = ({ value, onChange }) => {
-  const parsed = React.useMemo(() => {
-    if (!value.trim()) return {};
-    try {
-      const obj = JSON.parse(value);
-      return obj && typeof obj === 'object' ? obj : {};
-    } catch {
-      return {};
-    }
-  }, [value]);
+  const parsed = React.useMemo(() => parseJsonObject(value), [value]);
+  if (!parsed) {
+    return <p className="text-sm text-red-700">Finish the object in Advanced JSON to edit routing options.</p>;
+  }
+  const defaults = normalizeRoutingKeys(parsed);
+  const tier = String(defaults.tier || '');
+  const fallbackTiers = Array.isArray(defaults.fallback_tiers) ? defaults.fallback_tiers : [];
+  const timeoutSeconds = defaults.timeout_seconds;
+  const maxTokensCap = defaults.max_tokens_cap;
+  const cooldownSeconds = defaults.cooldown_seconds;
 
-  const tier = String((parsed as any).tier || (parsed as any).llm_tier || '');
-  const fallbackTiers = Array.isArray((parsed as any).fallback_tiers)
-    ? (parsed as any).fallback_tiers
-    : Array.isArray((parsed as any).llm_fallback_tiers)
-      ? (parsed as any).llm_fallback_tiers
-      : [];
-  const timeoutSeconds = (parsed as any).timeout_seconds ?? (parsed as any).llm_timeout_seconds;
-  const maxTokensCap = (parsed as any).max_tokens_cap ?? (parsed as any).llm_max_tokens_cap;
-  const cooldownSeconds = (parsed as any).cooldown_seconds ?? (parsed as any).llm_unhealthy_cooldown_seconds;
-
-  const update = (patch: any) => {
-    const next: any = { ...parsed, ...patch };
-
-    // Canonicalize keys
-    if (next.llm_tier !== undefined) delete next.llm_tier;
-    if (next.llm_fallback_tiers !== undefined) delete next.llm_fallback_tiers;
-    if (next.llm_timeout_seconds !== undefined) delete next.llm_timeout_seconds;
-    if (next.llm_max_tokens_cap !== undefined) delete next.llm_max_tokens_cap;
-    if (next.llm_unhealthy_cooldown_seconds !== undefined) delete next.llm_unhealthy_cooldown_seconds;
-
+  const update = (patch: Record<string, unknown>) => {
+    const next = { ...defaults, ...patch };
     if (!next.tier) delete next.tier;
     if (!Array.isArray(next.fallback_tiers) || next.fallback_tiers.length === 0) delete next.fallback_tiers;
     if (next.timeout_seconds === '' || next.timeout_seconds == null) delete next.timeout_seconds;
@@ -880,18 +872,9 @@ const RoutingDefaultsBuilder: React.FC<{
 
       <div>
         <label className="block text-xs font-medium text-gray-600 mb-1">Fallback tiers (comma)</label>
-        <input
-          type="text"
-          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-          value={String((fallbackTiers || []).join(', '))}
-          onChange={(e) => {
-            const arr = e.target.value
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean);
-            update({ fallback_tiers: arr.length ? arr : undefined });
-          }}
-          placeholder="balanced, fast"
+        <FallbackTiersInput
+          tiers={fallbackTiers}
+          onChange={tiers => update({ fallback_tiers: tiers })}
         />
       </div>
 
@@ -1059,21 +1042,13 @@ function _routingUnifiedDiff(
 }
 
 const RoutingExperimentBuilder: React.FC<{
+  editor: JsonDrafts;
   agentId: string;
   routingJson: string;
   onChange: (next: string) => void;
-}> = ({ agentId, routingJson, onChange }) => {
-  const parsed = React.useMemo(() => {
-    if (!routingJson.trim()) return {};
-    try {
-      const obj = JSON.parse(routingJson);
-      return obj && typeof obj === 'object' ? obj : {};
-    } catch {
-      return '__invalid_json__';
-    }
-  }, [routingJson]);
-
-  const jsonError = parsed === '__invalid_json__' ? 'Invalid JSON' : null;
+}> = ({ agentId, routingJson, onChange, editor }) => {
+  const parsed = React.useMemo(() => parseJsonObject(routingJson), [routingJson]);
+  const jsonError = parsed ? null : 'Enter a valid JSON object.';
 
   const [promoteModal, setPromoteModal] = React.useState<null | {
     winner: string;
@@ -1083,7 +1058,7 @@ const RoutingExperimentBuilder: React.FC<{
   }>(null);
 
   const exp: RoutingExperimentConfig | null = React.useMemo(() => {
-    if (!parsed || parsed === '__invalid_json__') return null;
+    if (!parsed) return null;
     const e = (parsed as any).experiment;
     if (!e || typeof e !== 'object') return null;
     const id = String((e as any).id || '').trim();
@@ -1135,19 +1110,9 @@ const RoutingExperimentBuilder: React.FC<{
     onChange(JSON.stringify(nextObj, null, 2));
   };
 
-  const ensureBaseRouting = (obj: any) => {
-    const next = { ...(obj || {}) };
-    if (next.llm_tier !== undefined) delete next.llm_tier;
-    if (next.llm_fallback_tiers !== undefined) delete next.llm_fallback_tiers;
-    if (next.llm_timeout_seconds !== undefined) delete next.llm_timeout_seconds;
-    if (next.llm_max_tokens_cap !== undefined) delete next.llm_max_tokens_cap;
-    if (next.llm_unhealthy_cooldown_seconds !== undefined) delete next.llm_unhealthy_cooldown_seconds;
-    return next;
-  };
-
   const startNewAB = () => {
     if (jsonError) return;
-    const obj = ensureBaseRouting(parsed);
+    const obj = normalizeRoutingKeys(parsed || {});
     const id = `exp_${new Date().toISOString().replace(/[-:.TZ]/g, '')}`;
     obj.experiment = {
       id,
@@ -1164,7 +1129,7 @@ const RoutingExperimentBuilder: React.FC<{
 
   const setEnabled = (enabled: boolean) => {
     if (jsonError) return;
-    const obj = ensureBaseRouting(parsed);
+    const obj = normalizeRoutingKeys(parsed || {});
     const e = obj.experiment && typeof obj.experiment === 'object' ? obj.experiment : null;
     if (!e) return;
     e.enabled = enabled;
@@ -1176,7 +1141,7 @@ const RoutingExperimentBuilder: React.FC<{
 
   const updateVariant = (vid: string, patch: Partial<RoutingExperimentVariant>) => {
     if (jsonError) return;
-    const obj = ensureBaseRouting(parsed);
+    const obj = normalizeRoutingKeys(parsed || {});
     const e = obj.experiment && typeof obj.experiment === 'object' ? obj.experiment : null;
     if (!e) return;
     const variants = Array.isArray(e.variants) ? e.variants.slice() : [];
@@ -1191,7 +1156,7 @@ const RoutingExperimentBuilder: React.FC<{
 
   const addVariant = () => {
     if (jsonError) return;
-    const obj = ensureBaseRouting(parsed);
+    const obj = normalizeRoutingKeys(parsed || {});
     const e = obj.experiment && typeof obj.experiment === 'object' ? obj.experiment : null;
     if (!e) return;
     const variants = Array.isArray(e.variants) ? e.variants.slice() : [];
@@ -1221,8 +1186,8 @@ const RoutingExperimentBuilder: React.FC<{
 
     const vr = v.routing && typeof v.routing === 'object' ? v.routing : {};
 
-    const before = ensureBaseRouting(parsed);
-    const after = ensureBaseRouting(parsed);
+    const before = normalizeRoutingKeys(parsed || {});
+    const after = normalizeRoutingKeys(parsed || {});
 
     // Apply variant routing into base routing defaults
     if (vr.tier != null) after.tier = String(vr.tier || '').toLowerCase() || undefined;
@@ -1294,7 +1259,7 @@ const RoutingExperimentBuilder: React.FC<{
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
                 value={exp.salt || ''}
                 onChange={(e) => {
-                  const obj = ensureBaseRouting(parsed);
+                  const obj = normalizeRoutingKeys(parsed || {});
                   const ee = obj.experiment && typeof obj.experiment === 'object' ? obj.experiment : {};
                   ee.salt = e.target.value;
                   obj.experiment = ee;
@@ -1316,8 +1281,7 @@ const RoutingExperimentBuilder: React.FC<{
                   <div className="text-sm font-medium text-gray-900">Variant {v.id}</div>
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-gray-600">Weight</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm"
                       value={String(v.weight)}
                       min={0}
@@ -1328,18 +1292,12 @@ const RoutingExperimentBuilder: React.FC<{
 
                 <div className="mt-2">
                   <label className="block text-xs font-medium text-gray-600 mb-1">Routing JSON</label>
-                  <textarea
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono"
-                    rows={4}
-                    value={JSON.stringify(v.routing || {}, null, 2)}
-                    onChange={(e) => {
-                      try {
-                        const obj = JSON.parse(e.target.value || '{}');
-                        updateVariant(v.id, { routing: obj && typeof obj === 'object' ? obj : {} });
-                      } catch {
-                        // ignore invalid edits
-                      }
-                    }}
+                  <JsonObjectField
+                    editor={editor}
+                    field={v.id}
+                    label={`Routing JSON for variant ${v.id}`}
+                    value={v.routing}
+                    onChange={routing => updateVariant(v.id, { routing })}
                   />
                 </div>
               </div>
@@ -1468,21 +1426,15 @@ const AgentEditForm: React.FC<{
   isSaving: boolean;
   isSystemAgent: boolean;
 }> = ({ agent, capabilities, tools, onSave, isSaving, isSystemAgent }) => {
+  const variantEditor = useJsonDrafts();
   const [displayName, setDisplayName] = useState(agent.display_name);
   const [description, setDescription] = useState(agent.description || '');
   const [systemPrompt, setSystemPrompt] = useState(agent.system_prompt || '');
   const [routingDefaultsText, setRoutingDefaultsText] = useState(
     agent.routing_defaults ? JSON.stringify(agent.routing_defaults, null, 2) : ''
   );
-  const routingDefaultsError = React.useMemo(() => {
-    if (!routingDefaultsText.trim()) return null;
-    try {
-      JSON.parse(routingDefaultsText);
-      return null;
-    } catch {
-      return 'Invalid JSON';
-    }
-  }, [routingDefaultsText]);
+  const routingDefaults = React.useMemo(() => parseJsonObject(routingDefaultsText), [routingDefaultsText]);
+  const routingDefaultsError = routingDefaults ? null : 'Enter a valid JSON object.';
   const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>(agent.capabilities);
   const [selectedTools, setSelectedTools] = useState<string[]>(agent.tool_whitelist || []);
   const [priority, setPriority] = useState(agent.priority);
@@ -1490,27 +1442,21 @@ const AgentEditForm: React.FC<{
   const [useAllTools, setUseAllTools] = useState(!agent.tool_whitelist);
 
   const handleSubmit = () => {
+    if (variantEditor.invalidKeys.length) {
+      toast.error(`Check routing JSON for variant ${variantEditor.invalidKeys.join(', ')} in Experiments.`);
+      return;
+    }
     if (routingDefaultsError) {
       toast.error('routing defaults must be valid JSON');
       return;
     }
-    let routingDefaults: any = null;
-    if (routingDefaultsText.trim()) {
-      try {
-        routingDefaults = JSON.parse(routingDefaultsText);
-      } catch {
-        toast.error('routing defaults must be valid JSON');
-        return;
-      }
-    }
-
     onSave({
       display_name: displayName,
       description: description || null,
       system_prompt: systemPrompt,
       capabilities: selectedCapabilities,
       tool_whitelist: useAllTools ? null : selectedTools,
-      routing_defaults: routingDefaults,
+      routing_defaults: routingDefaultsText.trim() ? routingDefaults : null,
       priority,
       is_active: isActive,
     });
@@ -1560,8 +1506,7 @@ const AgentEditForm: React.FC<{
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-          <input
-            type="number"
+          <NumberInput
             value={priority}
             onChange={(e) => setPriority(parseInt(e.target.value) || 50)}
             min={1}
@@ -1603,7 +1548,7 @@ const AgentEditForm: React.FC<{
           <button
             type="button"
             className="text-xs text-gray-600 hover:text-gray-900"
-            onClick={() => setRoutingDefaultsText('')}
+            onClick={() => { variantEditor.setDrafts({}); setRoutingDefaultsText(''); }}
           >
             Clear
           </button>
@@ -1611,22 +1556,24 @@ const AgentEditForm: React.FC<{
         <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
           <RoutingDefaultsBuilder value={routingDefaultsText} onChange={setRoutingDefaultsText} />
 
-        <details className="mt-2">
-          <summary className="text-xs text-gray-600 cursor-pointer">Preview effective routing</summary>
-          <RoutingDefaultsResolutionPreview agentId={agent.id} routingJson={routingDefaultsText} />
-        </details>
-        <details className="mt-2">
-          <summary className="text-xs text-gray-600 cursor-pointer">Experiments</summary>
-          <div className="mt-2">
-            <RoutingExperimentBuilder agentId={agent.id} routingJson={routingDefaultsText} onChange={setRoutingDefaultsText} />
-          </div>
-        </details>
+          <details className="mt-2">
+            <summary className="text-xs text-gray-600 cursor-pointer">Preview effective routing</summary>
+            <RoutingDefaultsResolutionPreview agentId={agent.id} routingJson={routingDefaultsText} />
+          </details>
+          <details className="mt-2">
+            <summary className="text-xs text-gray-600 cursor-pointer">Experiments</summary>
+            <div className="mt-2">
+              <RoutingExperimentBuilder editor={variantEditor} agentId={agent.id} routingJson={routingDefaultsText} onChange={setRoutingDefaultsText} />
+            </div>
+          </details>
         </div>
         <details className="mt-2">
           <summary className="text-xs text-gray-600 cursor-pointer">Advanced JSON</summary>
           <textarea
+            aria-label="Routing defaults JSON"
+            aria-invalid={!!routingDefaultsError}
             value={routingDefaultsText}
-            onChange={(e) => setRoutingDefaultsText(e.target.value)}
+            onChange={(e) => { variantEditor.setDrafts({}); setRoutingDefaultsText(e.target.value); }}
             rows={5}
             className="mt-2 w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 font-mono text-sm"
             placeholder='{"tier":"balanced","fallback_tiers":["fast"],"timeout_seconds":120,"max_tokens_cap":2000,"cooldown_seconds":60}'
@@ -1710,7 +1657,7 @@ const AgentEditForm: React.FC<{
             onChange={(e) => setIsActive(e.target.checked)}
             className="sr-only peer"
           />
-          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
+          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#fff] after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
         </label>
         <div>
           <span className="font-medium text-gray-900">Active</span>
@@ -2230,15 +2177,8 @@ const CreateAgentTab: React.FC<{
   const [description, setDescription] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [routingDefaultsText, setRoutingDefaultsText] = useState('');
-  const routingDefaultsErrorCreate = React.useMemo(() => {
-    if (!routingDefaultsText.trim()) return null;
-    try {
-      JSON.parse(routingDefaultsText);
-      return null;
-    } catch {
-      return 'Invalid JSON';
-    }
-  }, [routingDefaultsText]);
+  const routingDefaults = React.useMemo(() => parseJsonObject(routingDefaultsText), [routingDefaultsText]);
+  const routingDefaultsErrorCreate = routingDefaults ? null : 'Enter a valid JSON object.';
   const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>([]);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [priority, setPriority] = useState(50);
@@ -2335,16 +2275,6 @@ const CreateAgentTab: React.FC<{
       return;
     }
 
-    let routingDefaults: any = null;
-    if (routingDefaultsText.trim()) {
-      try {
-        routingDefaults = JSON.parse(routingDefaultsText);
-      } catch {
-        toast.error('routing defaults must be valid JSON');
-        return;
-      }
-    }
-
     createMutation.mutate({
       name: name.trim().toLowerCase().replace(/\s+/g, '_'),
       display_name: displayName.trim(),
@@ -2352,7 +2282,7 @@ const CreateAgentTab: React.FC<{
       system_prompt: systemPrompt.trim(),
       capabilities: selectedCapabilities,
       tool_whitelist: useAllTools ? null : selectedTools,
-      routing_defaults: routingDefaults,
+      routing_defaults: routingDefaultsText.trim() ? routingDefaults : null,
       priority,
       is_active: false, // Start as draft
     });
@@ -2497,14 +2427,16 @@ const CreateAgentTab: React.FC<{
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
               <RoutingDefaultsBuilder value={routingDefaultsText} onChange={setRoutingDefaultsText} />
 
-        <details className="mt-2">
-          <summary className="text-xs text-gray-600 cursor-pointer">Preview effective routing (after create)</summary>
-          <RoutingDefaultsResolutionPreview routingJson={routingDefaultsText} />
-        </details>
+              <details className="mt-2">
+                <summary className="text-xs text-gray-600 cursor-pointer">Preview effective routing (after create)</summary>
+                <RoutingDefaultsResolutionPreview routingJson={routingDefaultsText} />
+              </details>
             </div>
             <details className="mt-2">
               <summary className="text-xs text-gray-600 cursor-pointer">Advanced JSON</summary>
               <textarea
+                aria-label="Routing defaults JSON"
+                aria-invalid={!!routingDefaultsErrorCreate}
                 value={routingDefaultsText}
                 onChange={(e) => setRoutingDefaultsText(e.target.value)}
                 rows={4}
@@ -2520,8 +2452,7 @@ const CreateAgentTab: React.FC<{
           {/* Priority */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-            <input
-              type="number"
+            <NumberInput
               value={priority}
               onChange={(e) => setPriority(parseInt(e.target.value) || 50)}
               min={1}

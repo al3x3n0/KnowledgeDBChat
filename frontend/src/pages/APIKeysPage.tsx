@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import { APIKey, APIKeyCreate, APIKeyCreateResponse } from '../types';
 import Button from '../components/common/Button';
@@ -443,8 +444,7 @@ const CreateAPIKeyModal: React.FC<{
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Rate Limit (per minute)
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     value={rateLimitPerMinute}
                     onChange={(e) => setRateLimitPerMinute(parseInt(e.target.value) || 60)}
                     min={1}
@@ -456,8 +456,7 @@ const CreateAPIKeyModal: React.FC<{
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Rate Limit (per day)
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     value={rateLimitPerDay}
                     onChange={(e) => setRateLimitPerDay(parseInt(e.target.value) || 10000)}
                     min={1}

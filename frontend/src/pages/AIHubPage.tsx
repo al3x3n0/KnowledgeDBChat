@@ -36,6 +36,7 @@ import {
   Layers,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import NumberInput from '../components/common/NumberInput';
 import { apiClient } from '../services/api';
 import type {
   TrainingDataset,
@@ -556,8 +557,7 @@ const DatasetsTab: React.FC = () => {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Samples per document</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={50}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -1838,11 +1838,10 @@ const CreateTrainingModal: React.FC<{
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs text-gray-500">Learning Rate</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       step="0.0001"
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.learning_rate}
+                      value={hyperparameters.learning_rate ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         learning_rate: parseFloat(e.target.value),
@@ -1851,10 +1850,9 @@ const CreateTrainingModal: React.FC<{
                   </div>
                   <div>
                     <label className="text-xs text-gray-500">Epochs</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.num_epochs}
+                      value={hyperparameters.num_epochs ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         num_epochs: parseInt(e.target.value),
@@ -1863,10 +1861,9 @@ const CreateTrainingModal: React.FC<{
                   </div>
                   <div>
                     <label className="text-xs text-gray-500">Batch Size</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.batch_size}
+                      value={hyperparameters.batch_size ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         batch_size: parseInt(e.target.value),
@@ -1875,10 +1872,9 @@ const CreateTrainingModal: React.FC<{
                   </div>
                   <div>
                     <label className="text-xs text-gray-500">LoRA Rank (r)</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.lora_r}
+                      value={hyperparameters.lora_r ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         lora_r: parseInt(e.target.value),
@@ -1887,10 +1883,9 @@ const CreateTrainingModal: React.FC<{
                   </div>
                   <div>
                     <label className="text-xs text-gray-500">LoRA Alpha</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.lora_alpha}
+                      value={hyperparameters.lora_alpha ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         lora_alpha: parseInt(e.target.value),
@@ -1899,11 +1894,10 @@ const CreateTrainingModal: React.FC<{
                   </div>
                   <div>
                     <label className="text-xs text-gray-500">LoRA Dropout</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       step="0.01"
                       className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
-                      value={hyperparameters.lora_dropout}
+                      value={hyperparameters.lora_dropout ?? ''}
                       onChange={(e) => setHyperparameters({
                         ...hyperparameters,
                         lora_dropout: parseFloat(e.target.value),

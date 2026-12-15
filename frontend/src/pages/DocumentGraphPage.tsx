@@ -644,7 +644,7 @@ const DocumentGraphPage: React.FC = () => {
                       return (
                         <span>
                           <span>{before}</span>
-                          <mark className="bg-yellow-200 text-black px-0.5 rounded">{mid}</mark>
+                          <mark className="bg-yellow-100 text-yellow-900 px-0.5 rounded">{mid}</mark>
                           <span>{after}</span>
                         </span>
                       );
@@ -771,7 +771,7 @@ const DocumentGraphPage: React.FC = () => {
                       return (
                         <span>
                           <span>{before}</span>
-                          <mark className="bg-yellow-200 text-black px-0.5 rounded">{mid}</mark>
+                          <mark className="bg-yellow-100 text-yellow-900 px-0.5 rounded">{mid}</mark>
                           <span>{after}</span>
                         </span>
                       );

@@ -231,7 +231,7 @@ const PipelineGraphInner: React.FC<PipelineGraphProps> = ({
           source: parent,
           target: stage.id,
           animated: false,
-          style: { stroke: 'rgba(159, 178, 172, 0.55)' },
+          style: { stroke: 'rgb(var(--gray-500) / 0.65)' },
         });
       });
     });
@@ -336,7 +336,7 @@ const PipelineGraphInner: React.FC<PipelineGraphProps> = ({
       proOptions={{ hideAttribution: true }}
       className="bg-gray-50"
     >
-      <Background color="rgba(159,178,172,0.10)" gap={20} />
+      <Background color="rgb(var(--gray-500) / 0.22)" gap={20} />
       <Controls showInteractive={false} />
       <Panel position="top-right">
         <button

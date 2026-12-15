@@ -228,6 +228,9 @@ def _job_to_response(
         retrieval_trace_id=getattr(job, "retrieval_trace_id", None),
         file_path=job.file_path,
         file_size=job.file_size,
+        download_url=f"/api/v1/presentations/{job.id}/download"
+        if job.status == "completed" and job.file_path
+        else None,
         error=job.error,
         created_at=job.created_at,
         started_at=job.started_at,

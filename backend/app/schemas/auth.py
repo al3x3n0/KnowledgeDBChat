@@ -25,6 +25,13 @@ class UserRegister(BaseModel):
     full_name: Optional[str] = Field(None, max_length=200)
 
 
+class ProfileUpdate(BaseModel):
+    """The only profile field a local account can edit."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    full_name: Optional[str] = Field(..., max_length=200)
+
+
 class UserResponse(BaseModel):
     """Schema for user response."""
 
@@ -43,12 +50,18 @@ class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class SessionUserResponse(UserResponse):
+    """Account settings for the signed-in user, omitted from user lists."""
+
+    auth_provider: str = "local"
+
+
 class TokenResponse(BaseModel):
     """Schema for token response."""
 
     access_token: str
     token_type: str
-    user: UserResponse
+    user: SessionUserResponse
 
 
 class PasswordChange(BaseModel):

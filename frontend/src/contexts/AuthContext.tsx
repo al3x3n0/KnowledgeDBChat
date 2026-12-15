@@ -5,7 +5,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AxiosError } from 'axios';
 import { apiClient, LoginResponse } from '../services/api';
-import { User } from '../types';
+import type { SessionUser } from '../types';
 import toast from 'react-hot-toast';
 
 // Error response structure from API
@@ -15,7 +15,7 @@ interface ApiErrorResponse {
 }
 
 interface AuthContextType {
-  user: User | null;
+  user: SessionUser | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (userData: {
@@ -25,7 +25,7 @@ interface AuthContextType {
     full_name?: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
-  updateUser: (user: User) => void;
+  updateUser: (user: SessionUser) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -43,7 +43,7 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Check if user is already logged in on mount
@@ -133,7 +133,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const updateUser = (updatedUser: User) => {
+  const updateUser = (updatedUser: SessionUser) => {
     setUser(updatedUser);
   };
 

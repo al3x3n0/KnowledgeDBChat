@@ -13,6 +13,7 @@ from app.services.agent_tool_providers.base import (
     AgentToolExecutionContext,
     FunctionToolProvider,
 )
+from app.services.persona_service import persona_service
 
 
 def build_autonomous_output_state_provider(executor: Any) -> FunctionToolProvider:
@@ -492,6 +493,9 @@ def build_autonomous_output_state_provider(executor: Any) -> FunctionToolProvide
                         ctx.db
                     )
                     doc = Document(
+                        owner_persona_id=await persona_service.owner_id_for_user(
+                            ctx.db, job.user_id
+                        ),
                         title=title[:500],
                         content=md,
                         content_hash=hashlib.sha256(md.encode("utf-8")).hexdigest(),

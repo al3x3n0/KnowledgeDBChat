@@ -32,6 +32,7 @@ from sqlalchemy import func, select
 from app.core.cache import cache_service
 from app.core.config import settings
 from app.models.document import Document, DocumentChunk, DocumentSource
+from app.models.tool_audit import ToolExecutionAudit
 from app.schemas.agent import AgentToolCall
 from app.services import url_ingestion_service as url_ingestion_module
 from app.services import web_scraper_service as web_scraper_module
@@ -40,11 +41,14 @@ from app.services.agent_tool_dispatch import (
     AgentToolExecutionContext,
     build_agent_service_document_provider,
 )
+from app.services.document_deletion import DocumentDeletionError
 from app.services.document_service import DocumentService
+from app.services.persona_service import persona_service
 from app.services.storage_service import storage_service
 from app.services.text_processor import TextProcessor
 from app.services.vector_store import vector_store_service
 from app.tasks.summarization_tasks import summarize_document
+from tests.factories import create_test_user
 
 pytestmark = pytest.mark.unit
 
@@ -232,7 +236,13 @@ async def _source(db, name="Uploads", source_type="file", config=None, **extra):
     return source
 
 
-async def _doc(db, source, title, content="body text", chunks=2, **extra):
+async def _doc(
+    db, source, title, content="body text", chunks=2, *, owner=None, **extra
+):
+    if owner is not None:
+        extra["owner_persona_id"] = (
+            await persona_service.ensure_user_persona(db, owner)
+        ).id
     doc = Document(
         title=title,
         content=content,
@@ -294,24 +304,28 @@ def _produced_nothing(result, exc):
 
 
 @pytest.mark.parametrize("params", [{}, {"document_id": None}, {"document_id": ""}])
-async def test_delete_refuses_without_a_document_id(service, db_session, params):
+async def test_delete_refuses_without_a_document_id(
+    service, db_session, params, test_user
+):
     result = await service._tool_delete_document(
-        {**params, "confirm": True}, db_session
+        {**params, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert "error" in result
     assert "action" not in result
 
 
-async def test_delete_reports_a_malformed_or_unknown_id(service, db_session, edges):
+async def test_delete_reports_a_malformed_or_unknown_id(
+    service, db_session, edges, test_user
+):
     source = await _source(db_session)
-    await _doc(db_session, source, "keep")
+    await _doc(db_session, source, "keep", owner=test_user)
 
     malformed = await service._tool_delete_document(
-        {"document_id": "not-a-uuid", "confirm": True}, db_session
+        {"document_id": "not-a-uuid", "confirm": True}, db_session, user_id=test_user.id
     )
     unknown = await service._tool_delete_document(
-        {"document_id": str(uuid4()), "confirm": True}, db_session
+        {"document_id": str(uuid4()), "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert "Invalid document ID" in malformed["error"]
@@ -320,9 +334,11 @@ async def test_delete_reports_a_malformed_or_unknown_id(service, db_session, edg
     assert edges.vector_deleted == []
 
 
-async def test_delete_reports_a_non_string_id_instead_of_raising(service, db_session):
+async def test_delete_reports_a_non_string_id_instead_of_raising(
+    service, db_session, test_user
+):
     result = await service._tool_delete_document(
-        {"document_id": 12345, "confirm": True}, db_session
+        {"document_id": 12345, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert "error" in result
@@ -330,15 +346,19 @@ async def test_delete_reports_a_non_string_id_instead_of_raising(service, db_ses
 
 @pytest.mark.parametrize("confirm", ["absent", False, None, 0])
 async def test_delete_without_confirmation_deletes_nothing(
-    service, db_session, edges, confirm
+    service, db_session, edges, confirm, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Quarterly plan", file_path="docs/plan.pdf")
+    doc = await _doc(
+        db_session, source, "Quarterly plan", file_path="docs/plan.pdf", owner=test_user
+    )
     params = {"document_id": str(doc.id)}
     if confirm != "absent":
         params["confirm"] = confirm
 
-    result = await service._tool_delete_document(params, db_session)
+    result = await service._tool_delete_document(
+        params, db_session, user_id=test_user.id
+    )
 
     assert result["action"] == "confirmation_required"
     assert result["document_id"] == str(doc.id)
@@ -351,13 +371,15 @@ async def test_delete_without_confirmation_deletes_nothing(
 
 @pytest.mark.parametrize("confirm", ["false", "no", "0"])
 async def test_delete_is_not_confirmed_by_a_string_saying_no(
-    service, db_session, edges, confirm
+    service, db_session, edges, confirm, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "keep")
+    doc = await _doc(db_session, source, "keep", owner=test_user)
 
     result = await service._tool_delete_document(
-        {"document_id": str(doc.id), "confirm": confirm}, db_session
+        {"document_id": str(doc.id), "confirm": confirm},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert await _titles(db_session) == ["keep"]
@@ -365,15 +387,19 @@ async def test_delete_is_not_confirmed_by_a_string_saying_no(
 
 
 async def test_confirmed_delete_removes_row_chunks_vectors_and_file(
-    service, db_session, edges
+    service, db_session, edges, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Doomed", file_path="docs/doomed.pdf")
-    other = await _doc(db_session, source, "Bystander", file_path="docs/other.pdf")
+    doc = await _doc(
+        db_session, source, "Doomed", file_path="docs/doomed.pdf", owner=test_user
+    )
+    other = await _doc(
+        db_session, source, "Bystander", file_path="docs/other.pdf", owner=test_user
+    )
     doc_id, other_id = doc.id, other.id
 
     result = await service._tool_delete_document(
-        {"document_id": str(doc_id), "confirm": True}, db_session
+        {"document_id": str(doc_id), "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert result["action"] == "deleted"
@@ -392,13 +418,13 @@ async def test_confirmed_delete_removes_row_chunks_vectors_and_file(
 
 
 async def test_delete_of_a_document_without_a_file_touches_no_storage(
-    service, db_session, edges
+    service, db_session, edges, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Note", chunks=0)
+    doc = await _doc(db_session, source, "Note", chunks=0, owner=test_user)
 
     result = await service._tool_delete_document(
-        {"document_id": str(doc.id), "confirm": True}, db_session
+        {"document_id": str(doc.id), "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert result["action"] == "deleted"
@@ -406,13 +432,19 @@ async def test_delete_of_a_document_without_a_file_touches_no_storage(
     assert await _titles(db_session) == []
 
 
-async def test_deleting_twice_reports_the_second_as_not_found(service, db_session):
+async def test_deleting_twice_reports_the_second_as_not_found(
+    service, db_session, test_user
+):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Once")
+    doc = await _doc(db_session, source, "Once", owner=test_user)
     params = {"document_id": str(doc.id), "confirm": True}
 
-    first = await service._tool_delete_document(params, db_session)
-    second = await service._tool_delete_document(params, db_session)
+    first = await service._tool_delete_document(
+        params, db_session, user_id=test_user.id
+    )
+    second = await service._tool_delete_document(
+        params, db_session, user_id=test_user.id
+    )
 
     assert first["action"] == "deleted"
     assert "not found" in second["error"]
@@ -428,22 +460,26 @@ class _RefusingDeletes(DocumentService):
         self._mode = mode
         self._ids = {str(i) for i in ids}
 
-    async def delete_document(self, document_id, db, *, warnings=None):
+    async def delete_document(self, document_id, db, *, user_id, warnings=None):
         if str(document_id) in self._ids:
             if self._mode == "raise":
                 raise RuntimeError("database is read-only")
             return False
-        return await super().delete_document(document_id, db, warnings=warnings)
+        return await super().delete_document(
+            document_id, db, user_id=user_id, warnings=warnings
+        )
 
 
 @pytest.mark.parametrize("mode", ["false", "raise"])
-async def test_a_delete_that_fails_is_reported_as_a_failure(service, db_session, mode):
+async def test_a_delete_that_fails_is_reported_as_a_failure(
+    service, db_session, mode, test_user
+):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Stuck")
+    doc = await _doc(db_session, source, "Stuck", owner=test_user)
     service.document_service = _RefusingDeletes(mode, [doc.id])
 
     result = await service._tool_delete_document(
-        {"document_id": str(doc.id), "confirm": True}, db_session
+        {"document_id": str(doc.id), "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert "error" in result
@@ -453,14 +489,16 @@ async def test_a_delete_that_fails_is_reported_as_a_failure(service, db_session,
 
 @pytest.mark.parametrize("edge", ["fail_vector_delete", "fail_storage"])
 async def test_delete_does_not_claim_success_when_vectors_or_file_remain(
-    service, db_session, edges, edge
+    service, db_session, edges, edge, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Half gone", file_path="docs/half.pdf")
+    doc = await _doc(
+        db_session, source, "Half gone", file_path="docs/half.pdf", owner=test_user
+    )
     setattr(edges, edge, True)
 
     result = await service._tool_delete_document(
-        {"document_id": str(doc.id), "confirm": True}, db_session
+        {"document_id": str(doc.id), "confirm": True}, db_session, user_id=test_user.id
     )
 
     row_remains = await _titles(db_session) == ["Half gone"]
@@ -477,7 +515,7 @@ async def test_chat_reaches_the_delete_tools_with_the_callers_params(
     service, db_session, test_user
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Via dispatch")
+    doc = await _doc(db_session, source, "Via dispatch", owner=test_user)
     provider = build_agent_service_document_provider(service)
     ctx = AgentToolExecutionContext(
         mode="chat", db=db_session, service=service, user_id=test_user.id
@@ -496,6 +534,134 @@ async def test_chat_reaches_the_delete_tools_with_the_callers_params(
     assert await _titles(db_session) == []
 
 
+async def test_chat_never_accepts_ownership_from_tool_arguments(
+    service, db_session, test_user, edges, published
+):
+    other = await create_test_user(
+        db_session, username="other", email="other@example.com"
+    )
+    source = await _source(db_session)
+    mine = await _doc(db_session, source, "Mine", owner=test_user)
+    theirs = await _doc(
+        db_session, source, "Theirs", owner=other, file_path="docs/theirs.pdf"
+    )
+    provider = build_agent_service_document_provider(service)
+    ctx = AgentToolExecutionContext(
+        mode="chat", db=db_session, service=service, user_id=test_user.id
+    )
+    for confirm in (False, True):
+        forged = {"user_id": str(other.id), "confirm": confirm}
+        single = await provider._handlers["delete_document"](
+            {**forged, "document_id": str(theirs.id)}, ctx
+        )
+        batch = await provider._handlers["batch_delete_documents"](
+            {**forged, "document_ids": [str(mine.id), str(theirs.id)]}, ctx
+        )
+        for result in (single, batch):
+            assert result["status_code"] == 403
+            assert "error" in result
+            assert "action" not in result
+    assert await _titles(db_session) == ["Mine", "Theirs"]
+    assert await _chunk_count(db_session) == 4
+    assert edges.vector_deleted == edges.files_deleted == published == []
+
+
+async def test_a_confirmation_does_not_keep_permissions_from_a_preview(
+    service, db_session, test_user, edges, published
+):
+    source = await _source(db_session)
+    doc = await _doc(db_session, source, "Transferred", owner=test_user)
+    params = {"document_id": str(doc.id)}
+    preview = await service._tool_delete_document(
+        params, db_session, user_id=test_user.id
+    )
+    assert preview["action"] == "confirmation_required"
+    doc.owner_persona_id = None
+    await db_session.commit()
+
+    result = await service._tool_delete_document(
+        {**params, "confirm": True}, db_session, user_id=test_user.id
+    )
+    assert result["status_code"] == 403
+    assert await _titles(db_session) == ["Transferred"]
+    assert edges.vector_deleted == edges.files_deleted == published == []
+
+
+async def test_confirm_endpoint_refuses_a_foreign_document_before_approval(
+    client, auth_headers, db_session, edges, monkeypatch, published
+):
+    other = await create_test_user(
+        db_session, username="other", email="other@example.com"
+    )
+    source = await _source(db_session)
+    doc = await _doc(db_session, source, "Protected", owner=other)
+    for require_approval in (False, True):
+        monkeypatch.setattr(settings, "AGENT_REQUIRE_TOOL_APPROVAL", require_approval)
+        response = client.post(
+            f"/api/v1/agent/confirm-delete/{doc.id}", headers=auth_headers
+        )
+        assert response.status_code == 403, response.text
+    assert await _titles(db_session) == ["Protected"]
+    assert edges.vector_deleted == edges.files_deleted == published == []
+
+
+async def test_foreign_documents_cannot_enter_or_be_deleted_through_the_approval_queue(
+    service, db_session, test_user, edges, published, monkeypatch
+):
+    monkeypatch.setattr(settings, "AGENT_REQUIRE_TOOL_APPROVAL", True)
+    other = await create_test_user(
+        db_session, username="other", email="other@example.com"
+    )
+    source = await _source(db_session)
+    mine = await _doc(db_session, source, "Mine", owner=test_user)
+    theirs = await _doc(db_session, source, "Theirs", owner=other)
+
+    def delete_call(doc):
+        return AgentToolCall(
+            tool_name="delete_document",
+            tool_input={"document_id": str(doc.id), "confirm": True},
+        )
+
+    for request in (
+        delete_call(theirs),
+        AgentToolCall(
+            tool_name="batch_delete_documents",
+            tool_input={
+                "document_ids": [str(mine.id), str(theirs.id)],
+                "confirm": True,
+            },
+        ),
+    ):
+        denied = await service._execute_tool(request, test_user.id, db_session)
+        assert denied.status == "failed"
+        assert denied.tool_output["error"] == "tool_denied"
+        assert "permission" in denied.error
+    rows = (await db_session.execute(select(ToolExecutionAudit))).scalars().all()
+    assert len(rows) == 2
+    assert all(row.status == "failed" and not row.approval_required for row in rows)
+
+    pending = await service._execute_tool(delete_call(mine), test_user.id, db_session)
+    assert pending.status == "requires_approval"
+    row = await db_session.scalar(
+        select(ToolExecutionAudit).where(ToolExecutionAudit.approval_required.is_(True))
+    )
+    # Simulate a transfer between the original request and its approval.
+    mine.owner_persona_id = theirs.owner_persona_id
+    row.approval_status = "approved"
+    await db_session.commit()
+    replay = await service._execute_tool(
+        delete_call(mine),
+        row.user_id,
+        db_session,
+        audit_row=row,
+        bypass_approval_gate=True,
+    )
+    assert replay.status == row.status == "failed"
+    assert replay.tool_output["error"] == "tool_denied"
+    assert await _titles(db_session) == ["Mine", "Theirs"]
+    assert edges.vector_deleted == edges.files_deleted == published == []
+
+
 @pytest.mark.parametrize(
     "tool, params",
     [
@@ -510,7 +676,7 @@ async def test_a_chat_turn_cannot_delete_without_an_approval(
     monkeypatch.setattr(settings, "AGENT_REQUIRE_TOOL_APPROVAL", True)
     assert tool in settings.AGENT_DANGEROUS_TOOLS
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Protected")
+    doc = await _doc(db_session, source, "Protected", owner=test_user)
     reached = []
     service.tool_registry = SimpleNamespace(
         try_execute=lambda *a, **k: reached.append(a)
@@ -541,13 +707,15 @@ async def test_confirm_endpoint_requires_a_signed_in_caller(client, db_session, 
 
 
 async def test_confirm_endpoint_deletes_the_document(
-    client, auth_headers, db_session, edges, monkeypatch
+    client, auth_headers, db_session, edges, monkeypatch, test_user
 ):
     """Where approvals are switched off, confirming is enough."""
     monkeypatch.setattr(settings, "AGENT_REQUIRE_TOOL_APPROVAL", False)
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Confirmed", file_path="docs/c.pdf")
-    await _doc(db_session, source, "Other")
+    doc = await _doc(
+        db_session, source, "Confirmed", file_path="docs/c.pdf", owner=test_user
+    )
+    await _doc(db_session, source, "Other", owner=test_user)
     doc_id = doc.id
 
     response = client.post(
@@ -584,17 +752,17 @@ async def test_confirm_endpoint_answers_a_bad_or_unknown_id_without_deleting(
 
 
 async def test_confirm_endpoint_does_not_bypass_the_approval_gate(
-    client, auth_headers, db_session, monkeypatch
+    client, auth_headers, db_session, monkeypatch, test_user
 ):
     monkeypatch.setattr(settings, "AGENT_REQUIRE_TOOL_APPROVAL", True)
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Nobody asked to delete this")
+    doc = await _doc(db_session, source, "Nobody asked to delete this", owner=test_user)
 
     response = client.post(
         f"/api/v1/agent/confirm-delete/{doc.id}", headers=auth_headers
     )
 
-    assert response.status_code in (400, 403, 404, 409)
+    assert response.status_code == 409
     assert await _titles(db_session) == ["Nobody asked to delete this"]
 
 
@@ -604,20 +772,27 @@ async def test_confirm_endpoint_does_not_bypass_the_approval_gate(
 
 
 @pytest.mark.parametrize("params", [{}, {"document_ids": []}, {"document_ids": None}])
-async def test_batch_delete_refuses_without_ids(service, db_session, params):
+async def test_batch_delete_refuses_without_ids(service, db_session, params, test_user):
     result = await service._tool_batch_delete_documents(
-        {**params, "confirm": True}, db_session
+        {**params, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert "error" in result
 
 
-async def test_batch_delete_refuses_more_than_fifty(service, db_session, edges):
+async def test_batch_delete_refuses_more_than_fifty(
+    service, db_session, edges, test_user
+):
     source = await _source(db_session)
-    docs = [await _doc(db_session, source, f"d{i:02d}", chunks=0) for i in range(51)]
+    docs = [
+        await _doc(db_session, source, f"d{i:02d}", chunks=0, owner=test_user)
+        for i in range(51)
+    ]
 
     over = await service._tool_batch_delete_documents(
-        {"document_ids": [str(d.id) for d in docs], "confirm": True}, db_session
+        {"document_ids": [str(d.id) for d in docs], "confirm": True},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert "50" in over["error"]
@@ -627,6 +802,7 @@ async def test_batch_delete_refuses_more_than_fifty(service, db_session, edges):
     at_cap = await service._tool_batch_delete_documents(
         {"document_ids": [str(d.id) for d in docs[:50]], "confirm": True},
         db_session,
+        user_id=test_user.id,
     )
 
     assert at_cap["deleted_count"] == 50
@@ -634,14 +810,14 @@ async def test_batch_delete_refuses_more_than_fifty(service, db_session, edges):
 
 
 async def test_batch_delete_without_confirmation_deletes_nothing(
-    service, db_session, edges
+    service, db_session, edges, test_user
 ):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
-    two = await _doc(db_session, source, "two")
+    one = await _doc(db_session, source, "one", owner=test_user)
+    two = await _doc(db_session, source, "two", owner=test_user)
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": [str(one.id), str(two.id)]}, db_session
+        {"document_ids": [str(one.id), str(two.id)]}, db_session, user_id=test_user.id
     )
 
     assert result["action"] == "confirmation_required"
@@ -652,12 +828,16 @@ async def test_batch_delete_without_confirmation_deletes_nothing(
     assert edges.vector_deleted == []
 
 
-async def test_batch_delete_with_only_bad_ids_is_an_error(service, db_session):
+async def test_batch_delete_with_only_bad_ids_is_an_error(
+    service, db_session, test_user
+):
     source = await _source(db_session)
-    await _doc(db_session, source, "keep")
+    await _doc(db_session, source, "keep", owner=test_user)
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": ["nope", str(uuid4())], "confirm": True}, db_session
+        {"document_ids": ["nope", str(uuid4())], "confirm": True},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert "error" in result
@@ -665,16 +845,20 @@ async def test_batch_delete_with_only_bad_ids_is_an_error(service, db_session):
 
 
 async def test_confirmed_batch_delete_removes_exactly_the_named_documents(
-    service, db_session, edges
+    service, db_session, edges, test_user
 ):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one", file_path="docs/one.pdf")
-    two = await _doc(db_session, source, "two")
-    await _doc(db_session, source, "three")
+    one = await _doc(
+        db_session, source, "one", file_path="docs/one.pdf", owner=test_user
+    )
+    two = await _doc(db_session, source, "two", owner=test_user)
+    await _doc(db_session, source, "three", owner=test_user)
     one_id, two_id = one.id, two.id
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": [str(one_id), str(two_id)], "confirm": True}, db_session
+        {"document_ids": [str(one_id), str(two_id)], "confirm": True},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert result["action"] == "batch_deleted"
@@ -688,16 +872,16 @@ async def test_confirmed_batch_delete_removes_exactly_the_named_documents(
 
 
 async def test_batch_delete_still_deletes_the_good_ids_beside_bad_ones(
-    service, db_session
+    service, db_session, test_user
 ):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
-    two = await _doc(db_session, source, "two")
-    await _doc(db_session, source, "keep")
+    one = await _doc(db_session, source, "one", owner=test_user)
+    two = await _doc(db_session, source, "two", owner=test_user)
+    await _doc(db_session, source, "keep", owner=test_user)
     ids = [str(one.id), "not-a-uuid", str(uuid4()), str(two.id)]
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": ids, "confirm": True}, db_session
+        {"document_ids": ids, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert result["deleted_count"] == 2
@@ -706,42 +890,45 @@ async def test_batch_delete_still_deletes_the_good_ids_beside_bad_ones(
 
 @pytest.mark.parametrize("confirm", [True, False])
 async def test_batch_delete_reports_the_ids_it_could_not_delete(
-    service, db_session, confirm
+    service, db_session, confirm, test_user
 ):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
+    one = await _doc(db_session, source, "one", owner=test_user)
     missing = str(uuid4())
 
     result = await service._tool_batch_delete_documents(
         {"document_ids": [str(one.id), "not-a-uuid", missing], "confirm": confirm},
         db_session,
+        user_id=test_user.id,
     )
 
     assert "not-a-uuid" in repr(result)
     assert missing in repr(result)
 
 
-async def test_batch_delete_survives_a_non_string_id(service, db_session):
+async def test_batch_delete_survives_a_non_string_id(service, db_session, test_user):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
+    one = await _doc(db_session, source, "one", owner=test_user)
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": [123, str(one.id)], "confirm": True}, db_session
+        {"document_ids": [123, str(one.id)], "confirm": True},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert result["deleted_count"] == 1
 
 
-async def test_batch_delete_counts_a_repeated_id_once(service, db_session):
+async def test_batch_delete_counts_a_repeated_id_once(service, db_session, test_user):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
+    one = await _doc(db_session, source, "one", owner=test_user)
     ids = [str(one.id), str(one.id)]
 
     asked = await service._tool_batch_delete_documents(
-        {"document_ids": ids}, db_session
+        {"document_ids": ids}, db_session, user_id=test_user.id
     )
     done = await service._tool_batch_delete_documents(
-        {"document_ids": ids, "confirm": True}, db_session
+        {"document_ids": ids, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert asked["count"] == 1
@@ -750,17 +937,17 @@ async def test_batch_delete_counts_a_repeated_id_once(service, db_session):
 
 @pytest.mark.parametrize("mode", ["false", "raise"])
 async def test_batch_delete_reports_a_partial_failure_truthfully(
-    service, db_session, mode
+    service, db_session, mode, test_user
 ):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
-    stuck = await _doc(db_session, source, "stuck")
-    three = await _doc(db_session, source, "three")
+    one = await _doc(db_session, source, "one", owner=test_user)
+    stuck = await _doc(db_session, source, "stuck", owner=test_user)
+    three = await _doc(db_session, source, "three", owner=test_user)
     ids = [str(one.id), str(stuck.id), str(three.id)]
     service.document_service = _RefusingDeletes(mode, [stuck.id])
 
     result = await service._tool_batch_delete_documents(
-        {"document_ids": ids, "confirm": True}, db_session
+        {"document_ids": ids, "confirm": True}, db_session, user_id=test_user.id
     )
 
     assert result["deleted_count"] == 2
@@ -771,12 +958,16 @@ async def test_batch_delete_reports_a_partial_failure_truthfully(
     assert await _titles(db_session) == ["stuck"]
 
 
-async def test_batch_delete_is_not_confirmed_by_a_string_saying_no(service, db_session):
+async def test_batch_delete_is_not_confirmed_by_a_string_saying_no(
+    service, db_session, test_user
+):
     source = await _source(db_session)
-    one = await _doc(db_session, source, "one")
+    one = await _doc(db_session, source, "one", owner=test_user)
 
     await service._tool_batch_delete_documents(
-        {"document_ids": [str(one.id)], "confirm": "false"}, db_session
+        {"document_ids": [str(one.id)], "confirm": "false"},
+        db_session,
+        user_id=test_user.id,
     )
 
     assert await _titles(db_session) == ["one"]
@@ -842,6 +1033,9 @@ async def test_create_writes_a_real_indexed_document(
     assert doc.tags == ["cache", "ml"]
     assert result["tags"] == ["cache", "ml"]
     assert doc.author == "Test User"
+    assert doc.owner_persona_id == await persona_service.owner_id_for_user(
+        db_session, test_user.id
+    )
     assert doc.extra_metadata["origin"] == "agent_created"
     assert doc.source_identifier.startswith("agent_note:")
     source = await db_session.get(DocumentSource, doc.source_id)
@@ -1752,6 +1946,11 @@ async def test_ingesting_a_changed_page_updates_the_same_document(
     await service._tool_ingest_url(params, test_user.id, db_session)
     (before,) = await _ingested(db_session)
     before_id = before.id
+    owner_id = await persona_service.owner_id_for_user(db_session, test_user.id)
+    assert before.owner_persona_id == owner_id
+    other = await create_test_user(
+        db_session, username="other", email="other@example.com"
+    )
     web.page(
         "https://example.com/",
         "<html><head><title>Rewritten</title></head><body>New words about "
@@ -1759,11 +1958,12 @@ async def test_ingesting_a_changed_page_updates_the_same_document(
     )
 
     result = await service._tool_ingest_url(
-        {**params, "tags": ["v2"]}, test_user.id, db_session
+        {**params, "tags": ["v2"]}, other.id, db_session
     )
 
     (doc,) = await _ingested(db_session)
     assert doc.id == before_id
+    assert doc.owner_persona_id == owner_id
     assert result["created"] == []
     assert [u["document_id"] for u in result["updated"]] == [str(before_id)]
     assert doc.title == "Rewritten"
@@ -2008,7 +2208,7 @@ async def test_youtube_audio_only_chooses_what_is_downloaded(
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def published(monkeypatch):
     import inspect
 
@@ -2030,7 +2230,7 @@ async def test_a_users_delete_publishes_document_deleted(
     db_session, test_user, edges, published
 ):
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Gone")
+    doc = await _doc(db_session, source, "Gone", owner=test_user)
 
     assert await _document_service().delete_document(
         doc.id, db_session, user_id=test_user.id
@@ -2046,11 +2246,14 @@ async def test_a_users_delete_publishes_document_deleted(
 
 
 async def test_a_delete_with_no_user_publishes_nothing(db_session, edges, published):
-    # A source sync removing documents belongs to nobody's workflows.
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Gone")
+    doc = await _doc(db_session, source, "Keep")
 
-    assert await _document_service().delete_document(doc.id, db_session)
+    with pytest.raises(DocumentDeletionError) as denied:
+        await _document_service().delete_document(doc.id, db_session, user_id=None)
+    assert denied.value.status_code == 403
+    assert await _titles(db_session) == ["Keep"]
+    assert edges.vector_deleted == []
     assert published == []
 
 
@@ -2080,7 +2283,7 @@ async def test_a_broker_that_refuses_the_event_does_not_fail_the_delete(
 
     monkeypatch.setattr(workflow_tasks.trigger_event_workflow, "delay", refuse)
     source = await _source(db_session)
-    doc = await _doc(db_session, source, "Gone")
+    doc = await _doc(db_session, source, "Gone", owner=test_user)
 
     assert await _document_service().delete_document(
         doc.id, db_session, user_id=test_user.id

@@ -80,11 +80,11 @@ const ChatModelPicker: React.FC<{
 
   return (
     <div className="mt-2">
-      <div className="inline-flex items-center gap-2 text-xs">
+      <div className="inline-flex max-w-full items-center gap-2 text-xs">
         <button
           type="button"
           onClick={() => (open ? setOpen(false) : startEditing())}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${
+          className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border px-3 py-1 ${
             isPinned
               ? 'bg-indigo-50 text-indigo-700 border-indigo-100'
               : 'border-gray-300 text-gray-600 hover:border-gray-400'
@@ -92,8 +92,8 @@ const ChatModelPicker: React.FC<{
           aria-expanded={open}
           title="Choose the provider and model for this chat"
         >
-          <Cpu className="w-3 h-3" />
-          <span className="font-medium">{isPinned ? label || 'Pinned' : 'Your default model'}</span>
+          <Cpu className="h-3 w-3 shrink-0" />
+          <span className="truncate font-medium">{isPinned ? label || 'Pinned' : 'Your default model'}</span>
         </button>
         {isPinned && (
           <button
@@ -128,7 +128,7 @@ const ChatModelPicker: React.FC<{
             value={model}
             onChange={setModel}
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>

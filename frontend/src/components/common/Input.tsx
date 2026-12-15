@@ -1,18 +1,3 @@
-/**
- * The app's text input.
- *
- * A field should say three things without being read: where it is, whether it
- * has your attention, and whether it is wrong. So the resting state sits one
- * plane below its container (an input is a well, not a card), focus lifts it
- * and warms the border to the accent, and an error recolours the border and
- * the message together rather than only printing red text underneath.
- *
- * The id is generated once and kept. It used to be recomputed on every render,
- * which broke the label's `htmlFor` link the moment anything above re-rendered
- * — clicking the label stopped focusing the field, and a screen reader lost
- * the association.
- */
-
 import clsx from 'clsx';
 import React, { useId } from 'react';
 
@@ -41,7 +26,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(({
   const describedBy = error ? `${inputId}-error` : helpText ? `${inputId}-help` : undefined;
 
   return (
-    <div className={clsx('space-y-1', fullWidth && 'w-full')}>
+    <div className={clsx('min-w-0 space-y-1', fullWidth && 'w-full')}>
       {label && (
         <label 
           htmlFor={inputId} 
@@ -64,19 +49,11 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           className={clsx(
-            // A well: darker than the surface it sits on, with the shadow
-            // inset rather than cast.
-            'block w-full rounded-md bg-gray-50 text-gray-900 border border-gray-300',
-            'shadow-[inset_0_1px_2px_0_rgb(0_0_0_/_0.35)]',
-            'transition-all duration-fast ease-ui',
-            'hover:border-gray-400',
-            // Focus lifts it out of the well and warms the edge.
-            'focus:border-primary-600 focus:bg-gray-100 focus:shadow-accent-glow',
-            'focus:outline-none focus:ring-0',
-            'disabled:opacity-50 disabled:cursor-not-allowed',
-            error &&
-              'border-red-500/70 hover:border-red-500 focus:border-red-500 ' +
-              'focus:shadow-[0_0_0_1px_rgb(239_68_68_/_0.35),0_2px_12px_-2px_rgb(239_68_68_/_0.25)]',
+            'block w-full rounded-md border bg-field text-gray-900',
+            'transition-shadow duration-fast ease-ui focus:outline-none focus:ring-1',
+            error
+              ? 'border-red-500 focus:border-red-500 focus:ring-red-500'
+              : 'border-field-border enabled:hover:border-gray-500 focus:border-primary-600 focus:ring-primary-600',
             leftIcon && 'pl-10',
             rightIcon && 'pr-10',
             className
@@ -92,7 +69,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(({
       </div>
       
       {error && (
-        <p id={`${inputId}-error`} className="text-sm text-red-400 animate-rise-in">
+        <p id={`${inputId}-error`} className="text-sm text-red-700 animate-rise-in">
           {error}
         </p>
       )}

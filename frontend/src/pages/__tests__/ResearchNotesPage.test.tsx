@@ -281,6 +281,20 @@ describe('ResearchNotesPage', () => {
     jest.clearAllMocks();
   });
 
+  it('keeps a new note draft when the underlying list rerenders', async () => {
+    renderWithProviders('/research-notes');
+    await screen.findByText('Autonomous Agent Validation');
+    fireEvent.click(screen.getByRole('button', { name: 'New Note' }));
+    const content = screen.getByLabelText('Content (Markdown)');
+    fireEvent.change(content, { target: { value: 'Unfinished note' } });
+    apiClient.listResearchNotes.mockResolvedValueOnce({
+      items: [{ ...makeNote(), title: 'Refreshed note' }], total: 1,
+    });
+    fireEvent.click(screen.getByRole('button', { name: '↻' }));
+    await screen.findByText('Refreshed note');
+    expect(screen.getByLabelText('Content (Markdown)')).toHaveValue('Unfinished note');
+  });
+
   it('links a selected research note to a prefilled MCP profile', async () => {
     apiClient.getResearchNote.mockResolvedValue({
       ...makeNote(),
@@ -1414,9 +1428,10 @@ describe('ResearchNotesPage', () => {
 
     renderWithProviders();
 
-    expect(await screen.findByText('Generate patch draft')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Generate patch draft' }));
+    // The note renders before its saved repository selection is restored.
+    const generate = await screen.findByRole('button', { name: 'Generate patch draft' });
+    await waitFor(() => expect(generate).toBeEnabled());
+    fireEvent.click(generate);
 
     await waitFor(() => {
       expect(apiClient.createSynthesisJob).toHaveBeenCalledWith({

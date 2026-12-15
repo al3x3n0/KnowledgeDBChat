@@ -23,6 +23,7 @@ import clsx from 'clsx';
 import { AlertTriangle, Check, Clock, Trash2, X } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 
+import NumberInput from '../common/NumberInput';
 import type { PipelineEvidenceType, PipelineVocabulary } from '../../types';
 import { removeStageToolConfiguration, stageBindingSourceIssues } from '../../utils/pipelineEditing';
 import type { PipelineStageSpec } from './PipelineGraph';
@@ -401,9 +402,8 @@ export const StageInspector: React.FC<StageInspectorProps> = ({
           {stage.loop && (
             <label className="block">
               <span className="text-[11px] text-gray-500">Max iterations</span>
-              <input
+              <NumberInput
                 aria-label="Max iterations"
-                type="number"
                 min={1}
                 className={FIELD}
                 value={Number(stage.loop.max_iterations || 1)}

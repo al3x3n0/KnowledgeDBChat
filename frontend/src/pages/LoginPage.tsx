@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../services/api';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
+import ThemePicker from '../components/common/ThemePicker';
 
 interface LoginForm {
   username: string;
@@ -87,7 +88,10 @@ const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="relative min-h-screen bg-gradient-to-b from-primary-50 to-gray-50 flex items-center justify-center pt-20 pb-12 px-4 sm:px-6 lg:px-8">
+      <div className="absolute top-4 right-4">
+        <ThemePicker compact />
+      </div>
       <div className="max-w-md w-full space-y-8">
         {/* Header */}
         <div className="text-center">
@@ -109,12 +113,13 @@ const LoginPage: React.FC = () => {
         </div>
 
         {/* Form */}
-        <div className="bg-white py-8 px-6 shadow-xl rounded-lg">
+        <div className="bg-surface border border-gray-200 py-8 px-6 shadow-level-2 rounded-xl">
           {isLogin ? (
             <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-6">
               <Input
                 label="Username"
                 type="text"
+                autoComplete="username"
                 fullWidth
                 leftIcon={<User className="w-4 h-4" />}
                 error={loginForm.formState.errors.username?.message}
@@ -130,6 +135,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Password"
                 type="password"
+                autoComplete="current-password"
                 fullWidth
                 leftIcon={<Lock className="w-4 h-4" />}
                 error={loginForm.formState.errors.password?.message}
@@ -140,9 +146,9 @@ const LoginPage: React.FC = () => {
 
               <Button
                 type="submit"
+                variant="solid"
                 fullWidth
                 loading={loading}
-                disabled={loading}
               >
                 Sign In
               </Button>
@@ -152,6 +158,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Username"
                 type="text"
+                autoComplete="username"
                 fullWidth
                 leftIcon={<User className="w-4 h-4" />}
                 error={registerForm.formState.errors.username?.message}
@@ -167,6 +174,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Email"
                 type="email"
+                autoComplete="email"
                 fullWidth
                 leftIcon={<Mail className="w-4 h-4" />}
                 error={registerForm.formState.errors.email?.message}
@@ -182,6 +190,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Full Name (Optional)"
                 type="text"
+                autoComplete="name"
                 fullWidth
                 {...registerForm.register('full_name')}
               />
@@ -189,6 +198,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Password"
                 type="password"
+                autoComplete="new-password"
                 fullWidth
                 leftIcon={<Lock className="w-4 h-4" />}
                 error={registerForm.formState.errors.password?.message}
@@ -204,6 +214,7 @@ const LoginPage: React.FC = () => {
               <Input
                 label="Confirm Password"
                 type="password"
+                autoComplete="new-password"
                 fullWidth
                 leftIcon={<Lock className="w-4 h-4" />}
                 error={registerForm.formState.errors.confirmPassword?.message}
@@ -214,9 +225,9 @@ const LoginPage: React.FC = () => {
 
               <Button
                 type="submit"
+                variant="solid"
                 fullWidth
                 loading={loading}
-                disabled={loading}
               >
                 Create Account
               </Button>

@@ -21,6 +21,7 @@ from app.api.endpoints import documents as documents_endpoint
 from app.api.endpoints import presentations as presentations_endpoint
 from app.core.config import settings
 from app.models.document import Document, DocumentChunk, DocumentSource
+from app.models.persona import Persona
 from app.models.presentation import PresentationJob
 from app.schemas.document import InstantArxivIngestRequest
 from app.services.vector_store import VectorStoreService
@@ -161,6 +162,8 @@ class TestTheInstantIngestRoute:
         document = await db_session.get(Document, answer.document_id)
         chunks = await _chunks_of(db_session, document.id)
         assert document.title == "Irregular Prefetching"
+        owner = await db_session.get(Persona, document.owner_persona_id)
+        assert owner.user_id == test_user.id
         assert document.source_identifier == "2401.00001"
         assert document.is_processed is True
         assert document.extra_metadata["authors"] == ["A. Author", "B. Author"]

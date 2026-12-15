@@ -16,6 +16,7 @@ import { apiClient } from '../services/api';
 import { NotificationPreferences } from '../types';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
+import ThemePicker from '../components/common/ThemePicker';
 import toast from 'react-hot-toast';
 
 interface PasswordChangeForm {
@@ -63,23 +64,24 @@ const SettingsPage: React.FC = () => {
   }, [searchParams, user?.role]);
 
   return (
-    <div className="max-w-6xl mx-auto p-6">
+    <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
         <p className="text-gray-600">Manage your account preferences and settings</p>
       </div>
 
-      <div className="flex space-x-8">
+      <div className="flex flex-col gap-5 xl:flex-row xl:gap-8">
         {/* Sidebar */}
-        <div className="w-64 flex-shrink-0">
-          <nav className="space-y-1">
+        <div className="shrink-0 xl:w-56">
+          <nav aria-label="Settings" className="flex flex-wrap gap-1 xl:flex-col">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors duration-200 ${
+                  aria-current={activeTab === tab.id ? 'page' : undefined}
+                  className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors duration-200 ${
                     activeTab === tab.id
                       ? 'bg-primary-100 text-primary-700'
                       : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
@@ -94,7 +96,7 @@ const SettingsPage: React.FC = () => {
         </div>
 
         {/* Content */}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {activeTab === 'profile' && <ProfileTab />}
           {activeTab === 'security' && <SecurityTab />}
           {activeTab === 'llm' && <LLMSettingsTab />}
@@ -110,10 +112,36 @@ const SettingsPage: React.FC = () => {
 
 // Profile Tab
 const ProfileTab: React.FC = () => {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const currentName = user?.full_name || '';
+  const fullName = draft ?? currentName;
+  const managed = user?.auth_provider === 'ldap';
+  const readOnly = managed || user?.role === 'viewer';
+  const changed = fullName.trim() !== currentName;
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!changed || saving || readOnly) return;
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await apiClient.updateMyProfile({ full_name: fullName.trim() || null });
+      updateUser(updated);
+      setDraft(null);
+      toast.success('Profile updated');
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Could not save your name. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="bg-white rounded-lg shadow p-6">
+    <form onSubmit={save} className="surface-1 rounded-xl p-5 sm:p-6">
       <h2 className="text-lg font-semibold text-gray-900 mb-6">Profile Information</h2>
       
       <div className="space-y-6">
@@ -123,16 +151,13 @@ const ProfileTab: React.FC = () => {
             <User className="w-8 h-8 text-white" />
           </div>
           <div>
-            <h3 className="text-sm font-medium text-gray-900">Profile Picture</h3>
-            <p className="text-sm text-gray-500">Upload a profile picture to personalize your account</p>
-            <Button variant="ghost" size="sm" className="mt-2">
-              Change Picture
-            </Button>
+            <h3 className="break-words text-base font-medium text-gray-900">{currentName || user?.username}</h3>
+            <p className="text-sm text-gray-500">{user?.username}</p>
           </div>
         </div>
 
         {/* User Information */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Input
             label="Username"
             value={user?.username || ''}
@@ -149,7 +174,18 @@ const ProfileTab: React.FC = () => {
           
           <Input
             label="Full Name"
-            value={user?.full_name || ''}
+            autoComplete="name"
+            value={fullName}
+            maxLength={200}
+            disabled={readOnly || saving}
+            helpText={managed
+              ? 'Your organization manages your name in its directory.'
+              : readOnly ? 'Your account has read-only access' : undefined}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError('');
+            }}
+            error={error}
             placeholder="Enter your full name"
           />
           
@@ -186,11 +222,13 @@ const ProfileTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex justify-end">
-          <Button>Save Changes</Button>
-        </div>
+        {!readOnly && (
+          <div className="flex justify-end">
+            <Button type="submit" loading={saving} disabled={!changed}>Save Changes</Button>
+          </div>
+        )}
       </div>
-    </div>
+    </form>
   );
 };
 
@@ -201,7 +239,6 @@ const SecurityTab: React.FC = () => {
 
   const changePasswordMutation = useMutation(
     async (data: { current_password: string; new_password: string }) => {
-      // This endpoint doesn't exist yet, but the structure is ready
       const response = await fetch('/api/v1/users/me/password', {
         method: 'PUT',
         headers: {
@@ -248,45 +285,52 @@ const SecurityTab: React.FC = () => {
         {/* Password Change */}
         <div>
           <h3 className="text-md font-medium text-gray-900 mb-4">Change Password</h3>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 max-w-md">
-            <Input
-              label="Current Password"
-              type="password"
-              error={errors.currentPassword?.message}
-              {...register('currentPassword', {
-                required: 'Current password is required'
-              })}
-            />
-            
-            <Input
-              label="New Password"
-              type="password"
-              error={errors.newPassword?.message}
-              {...register('newPassword', {
-                required: 'New password is required',
-                minLength: {
-                  value: 6,
-                  message: 'Password must be at least 6 characters'
-                }
-              })}
-            />
-            
-            <Input
-              label="Confirm New Password"
-              type="password"
-              error={errors.confirmPassword?.message}
-              {...register('confirmPassword', {
-                required: 'Please confirm your password'
-              })}
-            />
-            
-            <Button
-              type="submit"
-              loading={changePasswordMutation.isLoading}
-            >
-              Change Password
-            </Button>
-          </form>
+          {user?.auth_provider === 'ldap' ? (
+            <p className="text-sm text-gray-600">Change your password in your organization’s directory.</p>
+          ) : (
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 max-w-md">
+              <Input
+                label="Current Password"
+                type="password"
+                autoComplete="current-password"
+                error={errors.currentPassword?.message}
+                {...register('currentPassword', {
+                  required: 'Current password is required'
+                })}
+              />
+
+              <Input
+                label="New Password"
+                type="password"
+                autoComplete="new-password"
+                error={errors.newPassword?.message}
+                {...register('newPassword', {
+                  required: 'New password is required',
+                  minLength: {
+                    value: 6,
+                    message: 'Password must be at least 6 characters'
+                  }
+                })}
+              />
+
+              <Input
+                label="Confirm New Password"
+                type="password"
+                autoComplete="new-password"
+                error={errors.confirmPassword?.message}
+                {...register('confirmPassword', {
+                  required: 'Please confirm your password'
+                })}
+              />
+
+              <Button
+                type="submit"
+                loading={changePasswordMutation.isLoading}
+              >
+                Change Password
+              </Button>
+            </form>
+          )}
         </div>
 
         {/* Login History */}
@@ -569,7 +613,8 @@ const NotificationsTab: React.FC = () => {
                         max={1}
                         step={0.05}
                         className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                        value={(localPrefs as any).research_note_citation_coverage_threshold ?? 0.7}
+                        value={localPrefs.research_note_citation_coverage_threshold ?? ''}
+                        placeholder="0.7"
                         onChange={handleNumberChange("research_note_citation_coverage_threshold", "float")}
                         disabled={!Boolean((localPrefs as any).notify_research_note_citation_issues)}
                       />
@@ -583,7 +628,8 @@ const NotificationsTab: React.FC = () => {
                         max={720}
                         step={1}
                         className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                        value={(localPrefs as any).research_note_citation_notify_cooldown_hours ?? 12}
+                        value={localPrefs.research_note_citation_notify_cooldown_hours ?? ''}
+                        placeholder="12"
                         onChange={handleNumberChange("research_note_citation_notify_cooldown_hours", "int")}
                         disabled={!Boolean((localPrefs as any).notify_research_note_citation_issues)}
                       />
@@ -597,7 +643,8 @@ const NotificationsTab: React.FC = () => {
                         max={720}
                         step={1}
                         className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500"
-                        value={(localPrefs as any).queue_urgency_alert_reminder_cooldown_hours ?? 6}
+                        value={localPrefs.queue_urgency_alert_reminder_cooldown_hours ?? ''}
+                        placeholder="6"
                         onChange={handleNumberChange("queue_urgency_alert_reminder_cooldown_hours", "int")}
                         disabled={!Boolean((localPrefs as any).notify_queue_urgency_alerts)}
                       />
@@ -672,47 +719,15 @@ const NotificationsTab: React.FC = () => {
 };
 
 // Appearance Tab
-const AppearanceTab: React.FC = () => {
-  return (
-    <div className="bg-white rounded-lg shadow p-6">
-      <h2 className="text-lg font-semibold text-gray-900 mb-6">Appearance Settings</h2>
-      
-      <div className="space-y-6">
-        <div>
-          <h3 className="text-md font-medium text-gray-900 mb-4">Theme</h3>
-          <div className="space-y-2">
-            <label className="flex items-center space-x-3">
-              <input type="radio" name="theme" value="light" defaultChecked />
-              <span>Light Theme</span>
-            </label>
-            <label className="flex items-center space-x-3">
-              <input type="radio" name="theme" value="dark" />
-              <span>Dark Theme</span>
-            </label>
-            <label className="flex items-center space-x-3">
-              <input type="radio" name="theme" value="auto" />
-              <span>Auto (System Preference)</span>
-            </label>
-          </div>
-        </div>
-        
-        <div>
-          <h3 className="text-md font-medium text-gray-900 mb-4">Language</h3>
-          <select className="block w-48 rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500">
-            <option value="en">English</option>
-            <option value="es">Spanish</option>
-            <option value="fr">French</option>
-            <option value="de">German</option>
-          </select>
-        </div>
-        
-        <div className="flex justify-end">
-          <Button>Save Settings</Button>
-        </div>
-      </div>
-    </div>
-  );
-};
+const AppearanceTab: React.FC = () => (
+  <section className="surface-1 rounded-xl p-5 sm:p-6">
+    <h2 className="mb-5 text-lg font-semibold text-gray-900">Appearance</h2>
+    <ThemePicker />
+    <p className="mt-4 text-sm text-gray-600">
+      System follows your device’s light or dark mode. Your choice is saved in this browser.
+    </p>
+  </section>
+);
 
 export default SettingsPage;
 

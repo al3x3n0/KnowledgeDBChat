@@ -20,6 +20,7 @@ from app.services.agent_run_synthesis_service import synthesize_conclusion
 from app.services.autonomous_rnd_trajectory_service import (
     autonomous_rnd_trajectory_adapter,
 )
+from app.services.persona_service import persona_service
 
 #: Marks the approval payload written when a chain waits on a person, so the
 #: approve handler can tell it from a mid-run checkpoint and start the chain
@@ -231,6 +232,7 @@ async def _record_what_the_run_established(
 
     notes_source = await executor.document_service._get_or_create_agent_notes_source(db)
     doc = Document(
+        owner_persona_id=await persona_service.owner_id_for_user(db, job.user_id),
         title=f"Run: {job.name}",
         content=content,
         content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
@@ -1509,6 +1511,9 @@ async def finalize_job(
                 )
                 content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
                 doc = Document(
+                    owner_persona_id=await persona_service.owner_id_for_user(
+                        db, job.user_id
+                    ),
                     title=title,
                     content=content,
                     content_hash=content_hash,

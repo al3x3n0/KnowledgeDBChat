@@ -41,6 +41,7 @@ from app.schemas.agent import (
 from app.services.agent_service import AgentService
 from app.services.agent_tools import AGENT_TOOLS
 from app.services.auth_service import ensure_admin, get_current_user
+from app.services.document_deletion import DocumentDeletionError, document_for_deletion
 from app.services.llm_routing import (
     coerce_routing_config,
     compute_attempt_tiers,
@@ -162,9 +163,11 @@ async def confirm_document_deletion(
         target_id = _UUID(str(document_id))
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid document ID")
-    from app.models.document import Document as _Document
-
-    if await db.get(_Document, target_id) is None:
+    try:
+        document = await document_for_deletion(db, target_id, current_user.id)
+    except DocumentDeletionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
     try:
@@ -195,7 +198,9 @@ async def confirm_document_deletion(
             )
         if call.status != "completed" or "error" in result:
             detail = result.get("error") or call.error or "Delete failed"
-            status_code = 404 if "not found" in str(detail).lower() else 400
+            status_code = result.get("status_code")
+            if status_code not in (403, 409):
+                status_code = 404 if "not found" in str(detail).lower() else 400
             raise HTTPException(status_code=status_code, detail=detail)
 
         return result

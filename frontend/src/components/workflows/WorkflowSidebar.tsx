@@ -30,8 +30,10 @@ import {
   Plus,
   X,
 } from 'lucide-react';
+import NumberInput from '../common/NumberInput';
 import { useWorkflowStore, ToolParameter } from './useWorkflowStore';
 import InputMapper from './InputMapper';
+import JsonObjectField, { JsonDrafts } from '../common/JsonObjectField';
 import { ContextVariable } from './ContextAutocomplete';
 import WorkflowSelector from './WorkflowSelector';
 
@@ -123,7 +125,7 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({ title, children
 };
 
 // Properties panel for selected node
-const NodePropertiesPanel: React.FC = () => {
+const NodePropertiesPanel: React.FC<{ editor: JsonDrafts }> = ({ editor }) => {
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId);
   const nodes = useWorkflowStore((state) => state.nodes);
   const updateNode = useWorkflowStore((state) => state.updateNode);
@@ -185,8 +187,9 @@ const NodePropertiesPanel: React.FC = () => {
 
       {/* Label */}
       <div>
-        <label className="block text-xs font-medium text-gray-500 mb-1">Label</label>
+        <label htmlFor="node-label" className="block text-xs font-medium text-gray-500 mb-1">Label</label>
         <input
+          id="node-label"
           type="text"
           value={data.label}
           onChange={(e) => updateNode(selectedNode.id, { label: e.target.value })}
@@ -198,8 +201,9 @@ const NodePropertiesPanel: React.FC = () => {
       {/* Output key */}
       {data.nodeType === 'tool' && (
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Output Key</label>
+          <label htmlFor="node-output-key" className="block text-xs font-medium text-gray-500 mb-1">Output Key</label>
           <input
+            id="node-output-key"
             type="text"
             value={data.config.outputKey || ''}
             onChange={(e) => handleConfigChange('outputKey', e.target.value)}
@@ -214,8 +218,9 @@ const NodePropertiesPanel: React.FC = () => {
       {data.nodeType === 'condition' && (
         <>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Condition Type</label>
+            <label htmlFor="node-condition-type" className="block text-xs font-medium text-gray-500 mb-1">Condition Type</label>
             <select
+              id="node-condition-type"
               value={data.config.condition?.type || 'truthy'}
               onChange={(e) => handleConfigChange('condition', { ...data.config.condition, type: e.target.value })}
               className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500"
@@ -229,8 +234,9 @@ const NodePropertiesPanel: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Left Value</label>
+            <label htmlFor="node-left-value" className="block text-xs font-medium text-gray-500 mb-1">Left Value</label>
             <input
+              id="node-left-value"
               type="text"
               value={data.config.condition?.left || ''}
               onChange={(e) => handleConfigChange('condition', { ...data.config.condition, left: e.target.value })}
@@ -239,8 +245,9 @@ const NodePropertiesPanel: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Right Value</label>
+            <label htmlFor="node-right-value" className="block text-xs font-medium text-gray-500 mb-1">Right Value</label>
             <input
+              id="node-right-value"
               type="text"
               value={data.config.condition?.right || ''}
               onChange={(e) => handleConfigChange('condition', { ...data.config.condition, right: e.target.value })}
@@ -255,8 +262,9 @@ const NodePropertiesPanel: React.FC = () => {
       {data.nodeType === 'loop' && (
         <>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Loop Source</label>
+            <label htmlFor="node-loop-source" className="block text-xs font-medium text-gray-500 mb-1">Loop Source</label>
             <input
+              id="node-loop-source"
               type="text"
               value={data.config.loopSource || ''}
               onChange={(e) => handleConfigChange('loopSource', e.target.value)}
@@ -265,9 +273,9 @@ const NodePropertiesPanel: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Max Iterations</label>
-            <input
-              type="number"
+            <label htmlFor="node-max-iterations" className="block text-xs font-medium text-gray-500 mb-1">Max Iterations</label>
+            <NumberInput
+              id="node-max-iterations"
               value={data.config.maxIterations || 100}
               onChange={(e) => handleConfigChange('maxIterations', parseInt(e.target.value))}
               min={1}
@@ -281,9 +289,9 @@ const NodePropertiesPanel: React.FC = () => {
       {/* Wait settings */}
       {data.nodeType === 'wait' && (
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Wait Duration (seconds)</label>
-          <input
-            type="number"
+          <label htmlFor="node-wait-duration" className="block text-xs font-medium text-gray-500 mb-1">Wait Duration (seconds)</label>
+          <NumberInput
+            id="node-wait-duration"
             value={data.config.waitSeconds || 0}
             onChange={(e) => handleConfigChange('waitSeconds', parseInt(e.target.value))}
             min={0}
@@ -297,8 +305,9 @@ const NodePropertiesPanel: React.FC = () => {
       {data.nodeType === 'switch' && (
         <>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Switch Expression</label>
+            <label htmlFor="node-switch-expression" className="block text-xs font-medium text-gray-500 mb-1">Switch Expression</label>
             <input
+              id="node-switch-expression"
               type="text"
               value={data.config.switch_expression || ''}
               onChange={(e) => handleConfigChange('switch_expression', e.target.value)}
@@ -314,6 +323,7 @@ const NodePropertiesPanel: React.FC = () => {
                 <div key={idx} className="flex gap-1 items-center">
                   <input
                     type="text"
+                    aria-label={`Case ${idx + 1} value`}
                     placeholder="Value"
                     value={c.value}
                     onChange={(e) => {
@@ -321,10 +331,11 @@ const NodePropertiesPanel: React.FC = () => {
                       cases[idx] = { ...cases[idx], value: e.target.value };
                       handleConfigChange('cases', cases);
                     }}
-                    className="flex-1 px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500 font-mono"
+                    className="min-w-0 flex-1 px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500 font-mono"
                   />
                   <input
                     type="text"
+                    aria-label={`Case ${idx + 1} label`}
                     placeholder="Label"
                     value={c.label}
                     onChange={(e) => {
@@ -332,7 +343,7 @@ const NodePropertiesPanel: React.FC = () => {
                       cases[idx] = { ...cases[idx], label: e.target.value };
                       handleConfigChange('cases', cases);
                     }}
-                    className="flex-1 px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500"
+                    className="min-w-0 flex-1 px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500"
                   />
                   <button
                     onClick={() => {
@@ -366,8 +377,9 @@ const NodePropertiesPanel: React.FC = () => {
       {data.nodeType === 'subworkflow' && (
         <>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Select Workflow</label>
+            <label htmlFor="node-workflow" className="block text-xs font-medium text-gray-500 mb-1">Select Workflow</label>
             <WorkflowSelector
+              id="node-workflow"
               value={data.config.workflow_id || ''}
               onChange={(id) => handleConfigChange('workflow_id', id)}
               excludeId={metadata.id}
@@ -375,9 +387,9 @@ const NodePropertiesPanel: React.FC = () => {
             <p className="text-xs text-gray-400 mt-1">Workflow to execute as sub-workflow</p>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Timeout (seconds)</label>
-            <input
-              type="number"
+            <label htmlFor="node-timeout" className="block text-xs font-medium text-gray-500 mb-1">Timeout (seconds)</label>
+            <NumberInput
+              id="node-timeout"
               value={data.config.timeout_seconds || 300}
               onChange={(e) => handleConfigChange('timeout_seconds', parseInt(e.target.value))}
               min={1}
@@ -386,8 +398,9 @@ const NodePropertiesPanel: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">On Error</label>
+            <label htmlFor="node-on-error" className="block text-xs font-medium text-gray-500 mb-1">On Error</label>
             <select
+              id="node-on-error"
               value={data.config.on_error || 'fail'}
               onChange={(e) => handleConfigChange('on_error', e.target.value)}
               className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500"
@@ -402,31 +415,29 @@ const NodePropertiesPanel: React.FC = () => {
       {/* Input mapping for tool nodes */}
       {data.nodeType === 'tool' && (
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-2">Input Mapping</label>
-          {toolParameters.length > 0 ? (
-            <InputMapper
-              parameters={toolParameters}
-              inputMapping={data.config.inputMapping || {}}
-              onChange={(mapping) => handleConfigChange('inputMapping', mapping)}
-              availableContext={availableContext}
-            />
+          {toolParameters.length > 0 && !editor.drafts[selectedNode.id] ? (
+            <fieldset>
+              <legend className="text-xs font-medium text-gray-500 mb-2">Input Mapping</legend>
+              <InputMapper
+                parameters={toolParameters}
+                inputMapping={data.config.inputMapping || {}}
+                onChange={(mapping) => handleConfigChange('inputMapping', mapping)}
+                availableContext={availableContext}
+              />
+            </fieldset>
           ) : (
             /* Fallback to JSON textarea if no schema available */
             <div>
-              <p className="text-xs text-gray-400 mb-1">No schema available - use JSON format:</p>
-              <textarea
-                value={JSON.stringify(data.config.inputMapping || {}, null, 2)}
-                onChange={(e) => {
-                  try {
-                    const parsed = JSON.parse(e.target.value);
-                    handleConfigChange('inputMapping', parsed);
-                  } catch {
-                    // Invalid JSON, ignore
-                  }
-                }}
+              <label htmlFor="node-input-mapping" className="block text-xs font-medium text-gray-500 mb-2">Input Mapping</label>
+              <p className="text-xs text-gray-400 mb-1">Enter a JSON object for the tool inputs.</p>
+              <JsonObjectField
+                id="node-input-mapping"
+                editor={editor}
+                field={selectedNode.id}
+                label="Input Mapping"
+                value={data.config.inputMapping}
+                onChange={mapping => handleConfigChange('inputMapping', mapping)}
                 placeholder='{"query": "{{context.searchTerm}}"}'
-                rows={4}
-                className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-primary-500 font-mono"
               />
             </div>
           )}
@@ -448,11 +459,11 @@ const NodePropertiesPanel: React.FC = () => {
 };
 
 // Main sidebar component
-const WorkflowSidebar: React.FC = () => {
+const WorkflowSidebar: React.FC<{ editor: JsonDrafts }> = ({ editor }) => {
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId);
 
   return (
-    <div className="w-64 bg-gray-50 border-r flex flex-col h-full">
+    <div className="flex h-[46%] w-full shrink-0 flex-col border-t bg-gray-50 sm:h-full sm:w-64 sm:border-r sm:border-t-0">
       {/* Header */}
       <div className="px-3 py-2 border-b bg-white">
         <h3 className="font-medium text-sm">
@@ -463,7 +474,7 @@ const WorkflowSidebar: React.FC = () => {
       {/* Content */}
       <div className="flex-1 overflow-y-auto">
         {selectedNodeId ? (
-          <NodePropertiesPanel />
+          <NodePropertiesPanel editor={editor} />
         ) : (
           <>
             {/* Control nodes */}
@@ -502,7 +513,7 @@ const WorkflowSidebar: React.FC = () => {
       </div>
 
       {/* Footer hint */}
-      <div className="px-3 py-2 border-t bg-white text-xs text-gray-500">
+      <div className="hidden px-3 py-2 border-t bg-white text-xs text-gray-500 sm:block">
         Drag nodes to canvas • Click to edit • Delete to remove
       </div>
     </div>

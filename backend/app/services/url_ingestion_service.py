@@ -23,6 +23,7 @@ from app.models.document import Document
 from app.models.user import User
 from app.services.auth_service import is_admin
 from app.services.document_service import DocumentService
+from app.services.persona_service import persona_service
 from app.services.web_scraper_service import WebScraperService
 
 
@@ -196,6 +197,9 @@ class UrlIngestionService:
                     )
                 else:
                     doc = Document(
+                        owner_persona_id=await persona_service.owner_id_for_user(
+                            db, acting_user_id
+                        ),
                         title=page_title,
                         content=page_content,
                         content_hash=content_hash,

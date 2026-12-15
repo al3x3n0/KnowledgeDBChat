@@ -3,11 +3,13 @@
  */
 
 import type { components } from '../api/schema';
+import { savePresentation } from '../utils/presentationDownload';
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import toast from 'react-hot-toast';
 import {
   ReviewInbox,
   User,
+  SessionUser,
   ChatSession,
   ChatMessage,
   Document,
@@ -325,7 +327,7 @@ const runtimeEnv: Record<string, string | undefined> = {
   REACT_APP_VIDEO_STREAM_URL: process.env.REACT_APP_VIDEO_STREAM_URL,
 };
 
-const API_BASE_URL = runtimeEnv.REACT_APP_API_URL || 'http://localhost:28000';
+export const API_BASE_URL = runtimeEnv.REACT_APP_API_URL || 'http://localhost:28000';
 
 // API error response structure from backend
 interface ApiErrorResponse {
@@ -380,7 +382,7 @@ export interface ArxivRequestPayload {
 export interface LoginResponse {
   access_token: string;
   token_type: string;
-  user: User;
+  user: SessionUser;
 }
 
 class ApiClient {
@@ -499,8 +501,13 @@ class ApiClient {
     return response.data;
   }
 
-  async getCurrentUser(): Promise<User> {
+  async getCurrentUser(): Promise<SessionUser> {
     const response = await this.client.get('/api/v1/auth/me');
+    return response.data;
+  }
+
+  async updateMyProfile(profile: components['schemas']['ProfileUpdate']): Promise<SessionUser> {
+    const response = await this.client.put('/api/v1/users/me/profile', profile, { suppressToast: true } as any);
     return response.data;
   }
 
@@ -2964,48 +2971,34 @@ class ApiClient {
   }
 
   async getPresentationJob(jobId: string): Promise<PresentationJob> {
-    const response = await this.client.get(`/api/v1/presentations/${jobId}`);
+    const response = await this.client.get(
+      `/api/v1/presentations/${encodeURIComponent(jobId)}`,
+      { suppressToast: true } as any
+    );
     return response.data;
   }
 
   async downloadPresentation(jobId: string): Promise<void> {
-    // Open the download URL directly in the browser
-    // The backend will redirect to a presigned MinIO URL
-    const token = localStorage.getItem('access_token');
-    const baseUrl = this.client.defaults.baseURL || API_BASE_URL;
-    const url = `${baseUrl}/api/v1/presentations/${jobId}/download`;
-
-    // Use fetch with auth header and handle redirect
-    const response = await fetch(url, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
-      redirect: 'follow',
-    });
-
-    if (response.ok) {
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get('content-disposition');
-      let filename = `presentation_${jobId}.pptx`;
-      if (contentDisposition) {
-        const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
-        if (filenameMatch && filenameMatch[1]) {
-          filename = filenameMatch[1].replace(/['"]/g, '');
-        }
+    // The API returns the file directly. Use the same authenticated client as
+    // the job lookup, including when a link came from a saved chat.
+    const options = { responseType: 'arraybuffer' as const, timeout: 120000, suppressToast: true };
+    const response = await this.client.get<ArrayBuffer>(
+      `/api/v1/presentations/${encodeURIComponent(jobId)}/download`,
+      options
+    ).catch((error: AxiosError) => {
+      switch (error.response?.status) {
+        case 400:
+          throw new Error('The presentation is not ready. Check its status in Presentations.');
+        case 401:
+          throw new Error('Sign in to download this presentation.');
+        case 403:
+        case 404:
+          throw new Error('This presentation is unavailable to your account or has been removed.');
+        default:
+          throw new Error('Could not download the presentation. Please try again.');
       }
-
-      // Trigger download
-      const downloadUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(downloadUrl);
-    } else {
-      throw new Error(`Download failed: ${response.statusText}`);
-    }
+    });
+    savePresentation(response.data, response.headers['content-disposition'] || '', jobId);
   }
 
   async deletePresentation(jobId: string): Promise<void> {

@@ -9,6 +9,7 @@ import { Search, Loader2, FileText, ChevronLeft, ChevronRight } from 'lucide-rea
 
 import { apiClient } from '../services/api';
 import { SearchMode, SearchSortBy, SearchSortOrder, SearchResult } from '../types';
+import Button from '../components/common/Button';
 import SearchResultCard from '../components/search/SearchResultCard';
 
 const SearchPage: React.FC = () => {
@@ -71,7 +72,7 @@ const SearchPage: React.FC = () => {
   }, [navigate]);
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
+    <div className="mx-auto w-full max-w-5xl p-4 sm:p-6">
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">Search Documents</h1>
@@ -81,33 +82,34 @@ const SearchPage: React.FC = () => {
       {/* Search Input */}
       <div className="mb-6">
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input
             type="text"
+            aria-label="Search documents"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 handleSubmit();
               }
             }}
-            placeholder="Search for documents, topics, or questions..."
-            className="w-full pl-12 pr-4 py-3 text-lg border border-gray-300 rounded-lg shadow-sm bg-white text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+            placeholder="Search for documents…"
+            className="w-full px-10 py-3 text-base sm:text-lg border border-field-border rounded-lg shadow-sm bg-field text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
             autoFocus
           />
           {isFetching && (
-            <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 animate-spin" />
+            <Loader2 aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 animate-spin" />
           )}
         </div>
         <div className="mt-3 flex justify-end">
-          <button
+          <Button
+            variant="solid"
             onClick={handleSubmit}
-            className="px-4 py-2 rounded-lg bg-primary-600 text-white text-sm font-medium hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={query.trim().length < 2 || isFetching}
           >
             Search
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -142,6 +144,7 @@ const SearchPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <span className="text-sm text-gray-600">Sort by:</span>
           <select
+            aria-label="Sort by"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SearchSortBy)}
             className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-primary-500"

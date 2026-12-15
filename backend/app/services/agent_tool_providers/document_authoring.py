@@ -12,6 +12,7 @@ from app.services.agent_tool_providers.base import (
     AgentToolExecutionContext,
     FunctionToolProvider,
 )
+from app.services.persona_service import persona_service
 
 
 def build_autonomous_document_authoring_provider(executor: Any) -> FunctionToolProvider:
@@ -450,6 +451,9 @@ def build_autonomous_document_authoring_provider(executor: Any) -> FunctionToolP
                         )
                     )
                     doc = Document(
+                        owner_persona_id=await persona_service.owner_id_for_user(
+                            ctx.db, job.user_id
+                        ),
                         title=f"{title} ({fmt.upper()})"[:500],
                         content=markdown[:100000],
                         content_hash=hashlib.sha256(markdown.encode()).hexdigest(),

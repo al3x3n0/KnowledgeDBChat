@@ -231,7 +231,7 @@ const NotificationBell: React.FC = () => {
       >
         <Bell className="w-6 h-6" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -239,7 +239,7 @@ const NotificationBell: React.FC = () => {
 
       {/* Dropdown */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-96 bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-[32rem] flex flex-col">
+        <div className="absolute right-0 mt-2 w-96 max-w-[calc(100vw-1.5rem)] bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-[min(32rem,80dvh)] flex flex-col">
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
             <h3 className="font-semibold text-gray-900">Notifications</h3>
@@ -282,7 +282,7 @@ const NotificationBell: React.FC = () => {
                   aria-pressed={filterMode === 'all'}
                   className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium ${
                     filterMode === 'all'
-                      ? 'bg-gray-900 text-white'
+                      ? 'bg-primary-600 text-white'
                       : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
                   }`}
                   onClick={() => setFilterMode('all')}

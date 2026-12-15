@@ -34,7 +34,7 @@ def build_agent_service_document_provider(service: Any) -> FunctionToolProvider:
     async def _delete_document(
         params: Dict[str, Any], ctx: AgentToolExecutionContext
     ) -> Any:
-        return await service._tool_delete_document(params, ctx.db)
+        return await service._tool_delete_document(params, ctx.db, user_id=ctx.user_id)
 
     async def _list_recent_documents(
         params: Dict[str, Any], ctx: AgentToolExecutionContext
@@ -91,7 +91,9 @@ def build_agent_service_document_provider(service: Any) -> FunctionToolProvider:
     async def _batch_delete_documents(
         params: Dict[str, Any], ctx: AgentToolExecutionContext
     ) -> Any:
-        return await service._tool_batch_delete_documents(params, ctx.db)
+        return await service._tool_batch_delete_documents(
+            params, ctx.db, user_id=ctx.user_id
+        )
 
     async def _batch_summarize_documents(
         params: Dict[str, Any], ctx: AgentToolExecutionContext

@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 
+import NumberInput from '../common/NumberInput';
 import Button from '../common/Button';
 
 /** Where this form remembers its last answers, between openings. */
@@ -228,8 +229,7 @@ export const QuickStartRoleWorkflowModal: React.FC<QuickStartRoleWorkflowModalPr
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Max agents</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={12}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"

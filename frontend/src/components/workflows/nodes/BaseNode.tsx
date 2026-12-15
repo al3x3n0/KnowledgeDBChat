@@ -34,8 +34,8 @@ const BaseNode: React.FC<BaseNodeProps> = ({
           : `border-${color}-300 hover:border-${color}-400`
       }`}
       style={{
-        backgroundColor: 'white',
-        borderColor: selected ? undefined : `var(--${color}-300, #d1d5db)`,
+        backgroundColor: 'rgb(var(--surface))',
+        borderColor: selected ? undefined : `rgb(var(--${color}-300, var(--gray-300)))`,
       }}
       onClick={() => selectNode(id)}
     >
@@ -45,13 +45,13 @@ const BaseNode: React.FC<BaseNodeProps> = ({
           type="target"
           position={Position.Top}
           className={`!w-3 !h-3 !bg-${color}-500 !border-2 !border-white`}
-          style={{ backgroundColor: `var(--${color}-500, #6b7280)` }}
+          style={{ backgroundColor: `rgb(var(--${color}-text, var(--gray-500)))` }}
         />
       )}
 
       {/* Node content */}
       <div className="flex items-center space-x-2">
-        <div className={`text-${color}-600`} style={{ color: `var(--${color}-600, #4b5563)` }}>
+        <div className={`text-${color}-600`} style={{ color: `rgb(var(--${color}-text, var(--gray-600)))` }}>
           {icon}
         </div>
         <div>
@@ -68,7 +68,7 @@ const BaseNode: React.FC<BaseNodeProps> = ({
           type="source"
           position={Position.Bottom}
           className={`!w-3 !h-3 !bg-${color}-500 !border-2 !border-white`}
-          style={{ backgroundColor: `var(--${color}-500, #6b7280)` }}
+          style={{ backgroundColor: `rgb(var(--${color}-text, var(--gray-500)))` }}
         />
       )}
 
@@ -81,7 +81,7 @@ const BaseNode: React.FC<BaseNodeProps> = ({
           id={handle.id}
           className={`!w-3 !h-3 !bg-${color}-500 !border-2 !border-white`}
           style={{
-            backgroundColor: `var(--${color}-500, #6b7280)`,
+            backgroundColor: `rgb(var(--${color}-text, var(--gray-500)))`,
             left: `${((index + 1) / (sourceHandles.length + 1)) * 100}%`,
           }}
         />

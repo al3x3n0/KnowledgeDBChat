@@ -548,15 +548,13 @@ async def complete_upload(
         )
 
         db.add(document)
-        await db.commit()
-        await db.refresh(document)
-
+        await db.flush()
         if owner_user:
             await persona_service.assign_document_owner(
                 db, document, user=owner_user, platform_scope="file-upload"
             )
-            await db.commit()
-            await db.refresh(document)
+        await db.commit()
+        await db.refresh(document)
 
         # Move file to final location
         final_object_path = storage_service._get_object_path(

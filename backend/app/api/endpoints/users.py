@@ -15,7 +15,12 @@ from app.core.database import get_db
 from app.core.logging import log_error
 from app.models.memory import UserPreferences
 from app.models.user import User
-from app.schemas.auth import PasswordChange, UserResponse
+from app.schemas.auth import (
+    PasswordChange,
+    ProfileUpdate,
+    SessionUserResponse,
+    UserResponse,
+)
 from app.schemas.common import PaginatedResponse
 from app.schemas.memory import UserPreferencesResponse, UserPreferencesUpdate
 from app.services import llm_provider_catalog as provider_catalog
@@ -307,6 +312,24 @@ async def get_users(
     except Exception as e:
         log_error(e, context={"page": page, "page_size": page_size})
         raise HTTPException(status_code=500, detail="Failed to retrieve users")
+
+
+@router.put("/me/profile", response_model=SessionUserResponse)
+async def update_my_profile(
+    profile: ProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update the signed-in user's display name."""
+    if current_user.auth_provider == "ldap":
+        raise HTTPException(
+            status_code=400,
+            detail="Your full name is managed by the directory. Change it there.",
+        )
+    current_user.full_name = profile.full_name or None
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
 
 
 @router.put("/me/password")

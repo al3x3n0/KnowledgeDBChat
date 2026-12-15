@@ -2,6 +2,8 @@
  * TypeScript type definitions
  */
 
+import type { components } from '../api/schema';
+
 export interface User {
   id: string;
   username: string;
@@ -15,6 +17,8 @@ export interface User {
   login_count: number;
   created_at: string;
 }
+
+export type SessionUser = User & Pick<components['schemas']['SessionUserResponse'], 'auth_provider'>;
 
 export interface ChatSession {
   id: string;
@@ -491,6 +495,7 @@ export interface ResearchPaperListResponse {
 
 export interface Document {
   id: string;
+  can_delete?: boolean;
   title: string;
   content?: string;
   content_hash: string;
@@ -524,6 +529,7 @@ export interface Document {
 
 export interface DocumentSource {
   id: string;
+  can_delete_documents?: boolean;
   name: string;
   source_type: 'gitlab' | 'github' | 'confluence' | 'web' | 'file' | 'arxiv';
   config: any;

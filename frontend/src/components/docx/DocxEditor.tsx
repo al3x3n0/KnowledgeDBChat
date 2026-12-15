@@ -60,7 +60,7 @@ const DocxEditor: React.FC<DocxEditorProps> = ({
         .ProseMirror {
           min-height: 100%;
           padding: 1rem;
-          outline: none;
+          color: rgb(var(--gray-900));
         }
         .ProseMirror p {
           margin: 0.5em 0;
@@ -93,22 +93,22 @@ const DocxEditor: React.FC<DocxEditorProps> = ({
           margin: 1em 0;
         }
         .ProseMirror th, .ProseMirror td {
-          border: 1px solid #ccc;
+          border: 1px solid rgb(var(--gray-300));
           padding: 0.5em;
           text-align: left;
         }
         .ProseMirror th {
-          background-color: #f5f5f5;
+          background-color: rgb(var(--gray-100));
           font-weight: bold;
         }
         .ProseMirror blockquote {
-          border-left: 3px solid #ccc;
+          border-left: 3px solid rgb(var(--gray-300));
           margin: 1em 0;
           padding-left: 1em;
-          color: #666;
+          color: rgb(var(--gray-600));
         }
         .ProseMirror-selectednode {
-          outline: 2px solid #68cef8;
+          outline: 2px solid rgb(var(--primary-600));
         }
       `}</style>
     </div>

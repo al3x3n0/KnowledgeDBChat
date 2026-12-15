@@ -43,6 +43,7 @@ from app.services.autonomy_service import (
     resolve_domain_profile_automation_contract,
 )
 from app.services.bibtex import _bib_key_from_uuid
+from app.services.persona_service import persona_service
 from app.services.research_opportunity_service import (
     collect_research_opportunity_linked_ids,
     compute_research_opportunity_evidence_revision,
@@ -1644,6 +1645,9 @@ class AgentResearchRunnerService:
                 else:
                     content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
                     doc = Document(
+                        owner_persona_id=await persona_service.owner_id_for_user(
+                            db, job.user_id
+                        ),
                         title=header.lstrip("# ").strip()[:240]
                         or "Research Inbox Weekly Brief",
                         content=content,

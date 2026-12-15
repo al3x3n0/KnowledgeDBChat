@@ -13,6 +13,7 @@ from app.services.agent_tool_providers.base import (
     AgentToolExecutionContext,
     FunctionToolProvider,
 )
+from app.services.persona_service import persona_service
 
 #: merge_documents combines at most this many documents.
 MERGE_MAX_DOCUMENTS = 20
@@ -453,6 +454,9 @@ def build_autonomous_document_provider(executor: Any) -> FunctionToolProvider:
         )
         content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
         doc = Document(
+            owner_persona_id=await persona_service.owner_id_for_user(
+                ctx.db, job.user_id
+            ),
             title=title,
             content=content,
             content_hash=content_hash,
@@ -630,6 +634,9 @@ def build_autonomous_document_provider(executor: Any) -> FunctionToolProvider:
             await executor.document_service._get_or_create_agent_notes_source(ctx.db)
         )
         new_doc = Document(
+            owner_persona_id=await persona_service.owner_id_for_user(
+                ctx.db, job.user_id
+            ),
             title=merge_title,
             content=merged_content,
             content_hash=content_hash,

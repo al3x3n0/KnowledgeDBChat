@@ -480,7 +480,7 @@ const NodeListItem: React.FC<{ node: AgentControlRunNode; isSelected: boolean; o
         </div>
       </div>
       {node.status ? (
-        <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${isSelected ? 'bg-white/15 text-white' : statusTone(node.status)}`}>
+        <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${statusTone(node.status)}`}>
           {node.status}
         </span>
       ) : null}
@@ -1521,7 +1521,7 @@ const AgentControlPlanePage: React.FC = () => {
                       {run.source_type} • {run.replayability_status.replace(/_/g, ' ')}
                     </div>
                   </div>
-                  <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${selectedRunId === run.id ? 'bg-white/15 text-white' : statusTone(run.status)}`}>
+                  <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${statusTone(run.status)}`}>
                     {run.status}
                   </span>
                 </div>

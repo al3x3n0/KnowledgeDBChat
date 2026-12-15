@@ -36,57 +36,46 @@ export interface ForceGraphHandle {
   centerOnNode: (nodeId: string, scale?: number) => void;
 }
 
-/** Entity colours, for a dark canvas.
- *
- *  These were the 600-weight Tailwind colours, chosen for a white background:
- *  #2563eb, #059669, #0f766e and so on. On this app's near-black ground they
- *  are muddy and several of them read as the same dark smudge at node size.
- *  These are the 400-weight equivalents — same hues, so a person is still
- *  blue and an organisation still green, at a lightness that separates them
- *  against #0b0f10. */
 const typeColor = (t: string): string => {
   switch ((t || '').toLowerCase()) {
     case 'person':
-      return '#60a5fa';
+      return 'rgb(var(--blue-text))';
     case 'org':
     case 'organization':
-      return '#34d399';
+      return 'rgb(var(--emerald-text))';
     case 'location':
     case 'place':
-      return '#2dd4bf';
+      return 'rgb(var(--teal-text))';
     case 'product':
-      return '#fbbf24';
+      return 'rgb(var(--amber-text))';
     case 'concept':
     case 'topic':
-      return '#c084fc';
+      return 'rgb(var(--purple-text))';
     case 'technology':
     case 'tool':
     case 'framework':
-      return '#818cf8';
+      return 'rgb(var(--indigo-text))';
     case 'event':
-      return '#fb7185';
+      return 'rgb(var(--rose-text))';
     case 'email':
-      return '#38bdf8';
+      return 'rgb(var(--sky-text))';
     case 'url':
-      return '#fb923c';
+      return 'rgb(var(--orange-text))';
     default:
-      return '#94a3b8';
+      return 'rgb(var(--gray-500))';
   }
 };
 
-/** The canvas palette, matching the app's surfaces so the graph reads as part
- *  of the page rather than a white panel dropped into it. */
 const CANVAS = {
-  ground: '#0b0f10',
-  grid: 'rgba(159, 178, 172, 0.07)',
-  gridBold: 'rgba(159, 178, 172, 0.11)',
-  label: '#e7f2ec',
-  labelHalo: '#0b0f10',
-  nodeRing: '#0b0f10',
-  accent: '#19c77b',
-  edge: 'rgba(159, 178, 172, 0.45)',
-  edgeDim: 'rgba(108, 132, 130, 0.22)',
-  edgeHover: '#c8d6cf',
+  ground: 'rgb(var(--gray-50))',
+  grid: 'rgb(var(--gray-500) / 0.08)',
+  gridBold: 'rgb(var(--gray-500) / 0.14)',
+  label: 'rgb(var(--gray-800))',
+  nodeRing: 'rgb(var(--gray-50))',
+  accent: 'rgb(var(--primary-600))',
+  edge: 'rgb(var(--gray-500) / 0.6)',
+  edgeDim: 'rgb(var(--gray-500) / 0.22)',
+  edgeHover: 'rgb(var(--gray-700))',
 } as const;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -728,7 +717,7 @@ const ForceGraph = React.forwardRef<ForceGraphHandle, ForceGraphProps>(
                   <text
                     x={(s.x + t.x) / 2}
                     y={(s.y + t.y) / 2}
-                    fill={selected ? CANVAS.accent : dim ? CANVAS.edgeDim : CANVAS.edge}
+                    fill={selected ? CANVAS.accent : dim ? CANVAS.edgeDim : CANVAS.edgeHover}
                     fontSize={10}
                     textAnchor="middle"
                     dy={-4}
@@ -808,7 +797,7 @@ const ForceGraph = React.forwardRef<ForceGraphHandle, ForceGraphProps>(
               pointerEvents: 'none',
               zIndex: 30,
             }}
-            className="rounded-md border border-gray-200 bg-gray-100/98 shadow-sm px-3 py-2 text-xs text-gray-900"
+            className="rounded-md border border-gray-200 bg-surface shadow-sm px-3 py-2 text-xs text-gray-900"
           >
             {tooltip.kind === 'node' ? (
               <div>
@@ -832,7 +821,7 @@ const ForceGraph = React.forwardRef<ForceGraphHandle, ForceGraphProps>(
 
         {/* Controls */}
         <div style={{ position: 'absolute', right: 8, top: 8 }}>
-          <div className="flex flex-col gap-1 bg-gray-100/98 border border-gray-200 rounded-md shadow-sm p-1 text-gray-900" style={{ zIndex: 20 }}>
+          <div className="flex flex-col gap-1 bg-surface border border-gray-200 rounded-md shadow-sm p-1 text-gray-900" style={{ zIndex: 20 }}>
             <button
               className="px-2 h-8 text-xs rounded hover:bg-gray-200"
               onClick={() => {

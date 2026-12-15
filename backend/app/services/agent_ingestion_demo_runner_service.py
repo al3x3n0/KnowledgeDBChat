@@ -310,6 +310,7 @@ class AgentIngestionDemoRunnerService:
             "use_gitignore": use_gitignore,
             "max_pages": max_pages,
             "requested_by": str(job.user_id),
+            "requested_by_user_id": str(job.user_id),
         }
 
         if provider == "github":

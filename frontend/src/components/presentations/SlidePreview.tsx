@@ -29,6 +29,7 @@ const SlidePreview: React.FC<SlidePreviewProps> = ({
   // Base slide container with 16:9 aspect ratio
   const slideContainerStyle: React.CSSProperties = {
     backgroundColor: colors.bg_color,
+    color: colors.text_color,
     fontFamily: fonts.body_font,
     aspectRatio: '16 / 9',
     position: 'relative',
@@ -135,7 +136,7 @@ const SlidePreview: React.FC<SlidePreviewProps> = ({
           <div className="text-center">
             <div className="w-64 h-40 mx-auto border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center mb-4">
               <svg
-                className="w-16 h-16 text-gray-300"
+                className="w-16 h-16"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -148,12 +149,12 @@ const SlidePreview: React.FC<SlidePreviewProps> = ({
                 />
               </svg>
             </div>
-            <p className="text-gray-400 italic text-sm">
+            <p className="italic text-sm">
               {slide.diagram_description}
             </p>
           </div>
         ) : (
-          <p className="text-gray-400 italic">[Diagram not available]</p>
+          <p className="italic">[Diagram not available]</p>
         )}
       </div>
     </div>

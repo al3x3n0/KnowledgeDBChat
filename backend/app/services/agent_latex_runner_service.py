@@ -22,6 +22,7 @@ from app.services.bibtex import (
     _extract_arxiv_id,
     _sanitize_bib_filename,
 )
+from app.services.persona_service import persona_service
 
 # Keys the reviewer prompt asks for.
 LATEX_REVIEW_SCHEMA = {
@@ -878,6 +879,9 @@ class AgentLatexRunnerService:
                         await db.refresh(tex_doc)
                     else:
                         tex_doc = Document(
+                            owner_persona_id=await persona_service.owner_id_for_user(
+                                db, project.user_id
+                            ),
                             title=f"{project.title} (LaTeX)",
                             content=project.tex_source or "",
                             content_hash=tex_hash,
@@ -982,6 +986,9 @@ class AgentLatexRunnerService:
                         await db.refresh(pdf_doc)
                     else:
                         pdf_doc = Document(
+                            owner_persona_id=await persona_service.owner_id_for_user(
+                                db, project.user_id
+                            ),
                             title=f"{project.title} (PDF)",
                             content=extracted_text or "",
                             content_hash=pdf_hash,

@@ -65,8 +65,9 @@ async def _generate_presentation_async(job_id: str, user_id: str):
 
             # Progress callback that publishes to Redis
             async def progress_callback(progress: int, stage: str):
-                # Check for cancellation
-                await db.refresh(job)
+                # A full refresh discards the outline and file metadata the
+                # generator just assigned before committing this stage.
+                await db.refresh(job, attribute_names=["status"])
                 if job.status == "cancelled":
                     raise PresentationGenerationError("Job cancelled by user")
 

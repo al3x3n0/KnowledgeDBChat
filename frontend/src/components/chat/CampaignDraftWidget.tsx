@@ -20,6 +20,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 
+import NumberInput from '../common/NumberInput';
 import { apiClient } from '../../services/api';
 import type { ResearchCampaignDraft } from '../../types';
 
@@ -169,8 +170,7 @@ const CampaignDraftWidget: React.FC<CampaignDraftWidgetProps> = ({ draft }) => {
       <div className="mt-3 flex items-center gap-3">
         <label className="text-xs text-gray-600">
           Job budget
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={500}
             value={budget}

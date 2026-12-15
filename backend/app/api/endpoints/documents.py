@@ -54,6 +54,11 @@ from app.schemas.document import (
     InstantArxivIngestResponse,
 )
 from app.services.auth_service import auth_service, ensure_admin, get_current_user
+from app.services.document_deletion import (
+    DocumentDeletionError,
+    can_delete_document,
+    can_delete_source_documents,
+)
 from app.services.document_folder_service import FolderError, document_folder_service
 from app.services.document_service import DocumentService
 from app.services.storage_service import storage_service
@@ -73,6 +78,21 @@ from app.utils.websocket_auth import require_websocket_auth
 
 router = APIRouter()
 document_service = DocumentService()
+
+
+def _source_response(source: _DocumentSource, user: User) -> DocumentSourceResponse:
+    response = DocumentSourceResponse.model_validate(source)
+    response.can_delete_documents = can_delete_source_documents(source, user)
+    return response
+
+
+def _document_response(document: _Document, user: User) -> DocumentResponse:
+    response = DocumentResponse.model_validate(document)
+    response.can_delete = can_delete_document(document, user)
+    response.source.can_delete_documents = can_delete_source_documents(
+        document.source, user
+    )
+    return response
 
 
 @router.get("/sources/{source_id}/download-zip")
@@ -331,16 +351,15 @@ async def get_documents(
             },
         )
 
-        # Convert to response models
-        # For list view, we don't need chunks, so set to empty list to avoid lazy loading issues
+        # The list query skips chunks and detections. Never clear ORM
+        # relationships while serializing a shared document.
         items = []
         for doc in documents:
-            # Set chunks to empty list for list view (chunks are only needed in detail view)
-            # This prevents SQLAlchemy from trying to lazy load the relationship in async context
-            doc.chunks = []
-            doc.persona_detections = []
             try:
-                items.append(DocumentResponse.from_orm(doc))
+                item = _document_response(doc, current_user)
+                item.chunks = []
+                item.persona_detections = []
+                items.append(item)
             except Exception as exc:
                 logger.error(
                     "Failed to serialize document for response",
@@ -790,7 +809,7 @@ async def get_document(
         document = await document_service.get_document(document_id, db)
         if not document:
             raise DocumentNotFoundError(str(document_id))
-        return DocumentResponse.from_orm(document)
+        return _document_response(document, current_user)
     except DocumentNotFoundError:
         raise
     except Exception as e:
@@ -968,23 +987,6 @@ async def delete_document(
         logger.info(
             f"Delete request for document {document_id} by user {current_user.id}"
         )
-        # Prevent deletion while transcoding
-        from sqlalchemy import select as sql_select
-
-        from app.models.document import Document
-
-        res = await db.execute(sql_select(Document).where(Document.id == document_id))
-        doc = res.scalar_one_or_none()
-        if (
-            doc
-            and isinstance(doc.extra_metadata, dict)
-            and doc.extra_metadata.get("is_transcoding")
-        ):
-            logger.info(f"Delete denied for {document_id}: currently transcoding")
-            raise HTTPException(
-                status_code=409,
-                detail="Document is being converted. Please wait until it finishes.",
-            )
         success = await document_service.delete_document(
             document_id, db, user_id=current_user.id
         )
@@ -995,6 +997,8 @@ async def delete_document(
         logger.info(f"Successfully deleted document {document_id}")
         return {"message": "Document deleted successfully"}
 
+    except DocumentDeletionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as e:
@@ -1013,25 +1017,14 @@ async def delete_documents_for_source(
 ):
     """Delete all documents for a specific Git source (GitHub/GitLab)."""
     try:
-        source = await db.get(_DocumentSource, source_id)
-        if not source:
-            raise HTTPException(status_code=404, detail="Document source not found")
-        if source.source_type not in ("github", "gitlab"):
-            raise HTTPException(
-                status_code=400, detail="Bulk deletion only supported for Git sources"
-            )
-
-        config = source.config or {}
-        requested_by = config.get("requested_by") or config.get("requestedBy")
-        if not current_user.is_admin() and requested_by != current_user.username:
-            raise HTTPException(
-                status_code=403, detail="Not authorized to modify this source"
-            )
-
-        deleted = await document_service.delete_documents_by_source(source_id, db)
+        deleted = await document_service.delete_documents_by_source(
+            source_id, db, user_id=current_user.id
+        )
         logger.info(f"Deleted {deleted} documents for source {source_id}")
         return {"message": f"Deleted {deleted} documents", "deleted": deleted}
 
+    except DocumentDeletionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as e:
@@ -1111,6 +1104,7 @@ async def attach_presentation_audio(
                 file_path=None,
                 file_type="text/plain",
                 file_size=len(transcript_text.encode("utf-8")),
+                owner_persona_id=document.owner_persona_id,
                 source_id=document.source_id,
                 source_identifier=f"{document.source_identifier}:audio_transcript:{uuid.uuid4().hex[:8]}",
                 extra_metadata={
@@ -1464,7 +1458,7 @@ async def get_document_sources(
     """Get all document sources."""
     try:
         sources = await document_service.get_document_sources(db)
-        return [DocumentSourceResponse.from_orm(source) for source in sources]
+        return [_source_response(source, current_user) for source in sources]
     except Exception as e:
         logger.error(f"Error retrieving document sources: {e}")
         raise HTTPException(
@@ -1521,7 +1515,7 @@ async def get_active_git_sources(
             if source.is_syncing or pending:
                 active_items.append(
                     ActiveSourceStatus(
-                        source=DocumentSourceResponse.from_orm(source),
+                        source=_source_response(source, current_user),
                         pending=bool(pending and not source.is_syncing),
                         task_id=task_id,
                     )
@@ -1627,7 +1621,7 @@ async def search_git_sources(
 
         sources = sources[:limit]
 
-        return [DocumentSourceResponse.from_orm(source) for source in sources]
+        return [_source_response(source, current_user) for source in sources]
     except Exception as e:
         logger.error(f"Error searching git sources: {e}")
         raise HTTPException(status_code=500, detail="Failed to search git sources")
@@ -1746,7 +1740,7 @@ async def create_document_source(
             db=db,
         )
 
-        return DocumentSourceResponse.from_orm(source)
+        return _source_response(source, current_user)
 
     except HTTPException:
         raise
@@ -1784,6 +1778,7 @@ async def submit_git_repository(
             "use_gitignore": request.use_gitignore,
             "max_pages": request.max_pages,
             "requested_by": current_user.username,
+            "requested_by_user_id": str(current_user.id),
         }
         if request.token:
             config["token"] = request.token
@@ -1835,7 +1830,7 @@ async def submit_git_repository(
                     f"Failed to trigger ingestion for {source.id}: {sync_err}"
                 )
 
-        return DocumentSourceResponse.from_orm(source)
+        return _source_response(source, current_user)
 
     except HTTPException:
         raise
@@ -1900,7 +1895,7 @@ async def submit_arxiv_request(
                     f"Failed to trigger ArXiv ingestion for {source.id}: {sync_err}"
                 )
 
-        return DocumentSourceResponse.from_orm(source)
+        return _source_response(source, current_user)
 
     except HTTPException:
         raise
@@ -2195,7 +2190,7 @@ async def update_document_source(
         if not source:
             raise HTTPException(status_code=404, detail="Document source not found")
 
-        return DocumentSourceResponse.from_orm(source)
+        return _source_response(source, current_user)
 
     except HTTPException:
         raise
@@ -2237,12 +2232,16 @@ async def delete_document_source(
     try:
         ensure_admin(current_user)
 
-        success = await document_service.delete_document_source(source_id, db)
+        success = await document_service.delete_document_source(
+            source_id, db, user_id=current_user.id
+        )
         if not success:
             raise HTTPException(status_code=404, detail="Document source not found")
 
         return {"message": "Document source deleted successfully"}
 
+    except DocumentDeletionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as e:

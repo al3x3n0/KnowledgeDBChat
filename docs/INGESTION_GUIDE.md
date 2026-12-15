@@ -414,6 +414,23 @@ for i in range(0, len(documents), batch_size):
 
 ## Security Considerations
 
+### Document deletion
+
+The library is shared. A user can delete a document linked to their account.
+Viewers cannot delete documents. Administrators can remove any document,
+including older records with missing or conflicting ownership information.
+Matching an author name or uploading the same file again does not transfer ownership.
+
+For Git, arXiv and generated projects without a linked local author, the
+recorded source requester can remove imported files. Clearing a Git repository
+requires permission on the source and on every document, including files
+hidden by search or pagination. Only administrators can delete a source itself.
+
+Use `can_delete` on each document and `can_delete_documents` on its source to
+decide which actions to show. The API rechecks permissions when deleting,
+including after chat approval. It returns HTTP 403 for a denied deletion and
+HTTP 409 when an authorized deletion must wait for media conversion to finish.
+
 ### Token Security
 - Store API tokens in environment variables
 - Use minimal required permissions

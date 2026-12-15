@@ -17,7 +17,12 @@ from app.core.rate_limit import AUTH_LIMIT, limiter
 from app.core.tokens import decode_access_token
 from app.models.user import User
 from app.modules.identity.application.directory_accounts import SELF_REGISTRATION
-from app.schemas.auth import SignInOptions, TokenResponse, UserRegister, UserResponse
+from app.schemas.auth import (
+    SessionUserResponse,
+    SignInOptions,
+    TokenResponse,
+    UserRegister,
+)
 from app.services.auth_service import AuthService
 from app.services.ldap_service import LdapUnavailable
 
@@ -110,7 +115,7 @@ async def register(
         return TokenResponse(
             access_token=access_token,
             token_type="bearer",
-            user=UserResponse.from_orm(user),
+            user=SessionUserResponse.model_validate(user),
         )
 
     except ValueError as e:
@@ -192,7 +197,7 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)):
         return TokenResponse(
             access_token=access_token,
             token_type="bearer",
-            user=UserResponse.from_orm(user),
+            user=SessionUserResponse.model_validate(user),
         )
 
     except HTTPException:
@@ -215,12 +220,12 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=500, detail="Login failed")
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get("/me", response_model=SessionUserResponse)
 async def get_current_user_info(
     current_user: User = Depends(auth_service.get_current_user),
 ):
     """Get current user information."""
-    return UserResponse.from_orm(current_user)
+    return SessionUserResponse.model_validate(current_user)
 
 
 @router.post("/logout")
@@ -254,7 +259,7 @@ async def refresh_token(
         return TokenResponse(
             access_token=new_token,
             token_type="bearer",
-            user=UserResponse.from_orm(user),
+            user=SessionUserResponse.model_validate(user),
         )
 
     except HTTPException:

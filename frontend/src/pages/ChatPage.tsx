@@ -26,12 +26,13 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import ReactMarkdown from 'react-markdown';
+import ChatMarkdown, { PresentationDownloadButton } from '../components/chat/ChatMarkdown';
 import CampaignDraftWidget from '../components/chat/CampaignDraftWidget';
 import ChatModelPicker from '../components/chat/ChatModelPicker';
 import remarkGfm from 'remark-gfm';
 
-import { apiClient } from '../services/api';
+import { API_BASE_URL, apiClient } from '../services/api';
+import { presentationIdFromLink } from '../utils/presentationDownload';
 import { ChatMessage, RetrievalTrace, WebSocketMessage } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import Button from '../components/common/Button';
@@ -41,6 +42,17 @@ import ConfirmationModal from '../components/common/ConfirmationModal';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import toast from 'react-hot-toast';
 
+const sessionsKey = 'chat_sessions_collapsed';
+function initialSessionLayout() {
+  // A desktop preference must never shrink the message field on a phone.
+  if (window.innerWidth < 1024) return true;
+  try {
+    return localStorage.getItem(sessionsKey) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const ChatPage: React.FC = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
@@ -48,30 +60,26 @@ const ChatPage: React.FC = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   
-  // Remembered per browser, and wrapped because localStorage throws outright
-  // in a private window rather than returning null -- same helper shape as the
-  // knowledge-graph page's panels.
-  const readCollapsed = (key: string, fallback: boolean) => {
-    try {
-      const raw = window.localStorage.getItem(key);
-      return raw === null ? fallback : raw === '1';
-    } catch {
-      return fallback;
-    }
-  };
-  const [sessionsCollapsed, setSessionsCollapsed] = useState(() =>
-    readCollapsed('chat_sessions_collapsed', false)
-  );
+  const [sessionsCollapsed, setSessionsCollapsed] = useState(initialSessionLayout);
   useEffect(() => {
+    const desktop = window.matchMedia?.('(min-width: 1024px)');
+    const resize = () => setSessionsCollapsed(initialSessionLayout());
+    desktop?.addEventListener?.('change', resize);
+    return () => desktop?.removeEventListener?.('change', resize);
+  }, []);
+  useEffect(() => {
+    if (window.innerWidth < 1024) return;
     try {
-      window.localStorage.setItem(
-        'chat_sessions_collapsed',
-        sessionsCollapsed ? '1' : '0'
-      );
+      localStorage.setItem(sessionsKey, sessionsCollapsed ? '1' : '0');
     } catch {
       // A private window refuses to store it; the panel still works this session.
     }
   }, [sessionsCollapsed]);
+
+  const openSession = (id: string) => {
+    if (window.innerWidth < 1024) setSessionsCollapsed(true);
+    navigate(`/chat/${id}`);
+  };
 
   const [message, setMessage] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -145,7 +153,7 @@ const ChatPage: React.FC = () => {
     {
       onSuccess: (newSession) => {
         queryClient.invalidateQueries('chatSessions');
-        navigate(`/chat/${newSession.id}`);
+        openSession(newSession.id);
       },
     }
   );
@@ -190,6 +198,7 @@ const ChatPage: React.FC = () => {
       key: 'k',
       ctrlKey: true,
       handler: () => {
+        if (window.innerWidth < 1024) setSessionsCollapsed(true);
         inputRef.current?.focus();
       },
       description: 'Focus message input',
@@ -293,7 +302,7 @@ const ChatPage: React.FC = () => {
 
   // Handle Enter key in message input (Shift+Enter for new line)
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSendMessage();
     }
@@ -333,11 +342,22 @@ const ChatPage: React.FC = () => {
   // Error already handled by onError callback
 
   return (
-    <div className="flex h-full">
+    <div className="relative isolate flex h-full min-h-0">
       {/* Sidebar - Chat Sessions */}
+      {!sessionsCollapsed && (
+        <button
+          type="button"
+          className="absolute inset-0 z-10 bg-black/40 lg:hidden"
+          aria-label="Dismiss conversation list"
+          onClick={() => setSessionsCollapsed(true)}
+        />
+      )}
       <div
+        onKeyDown={event => {
+          if (event.key === 'Escape' && window.innerWidth < 1024) setSessionsCollapsed(true);
+        }}
         className={`${
-          sessionsCollapsed ? 'w-12' : 'w-80'
+          sessionsCollapsed ? 'w-12' : 'absolute inset-y-0 left-0 z-20 w-64 max-w-full lg:static lg:z-auto lg:w-52 xl:w-72'
         } bg-white border-r border-gray-200 flex flex-col h-full transition-[width] duration-200 ease-out flex-shrink-0`}
       >
         {/* Header */}
@@ -419,7 +439,7 @@ const ChatPage: React.FC = () => {
                         ? 'bg-primary-50 border border-primary-200'
                         : 'hover:bg-gray-50'
                     }`}
-                    onClick={() => navigate(`/chat/${session.id}`)}
+                    onClick={() => openSession(session.id)}
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex-1 min-w-0">
@@ -459,30 +479,23 @@ const ChatPage: React.FC = () => {
         {sessionId ? (
           <>
             {/* Chat Header */}
-            <div className="bg-white border-b border-gray-200 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-lg font-semibold text-gray-900">
-                    {currentSession?.title || 'Chat Session'}
-                  </h1>
-                  <ChatModelPicker
-                    meta={(currentSession as any)?.extra_metadata || {}}
-                    saving={updateSessionMutation.isLoading}
-                    onApply={(next) =>
-                      sessionId &&
-                      updateSessionMutation.mutate({ sessionId, payload: { extra_metadata: next } })
-                    }
-                  />
-                </div>
-                <div className="flex items-center space-x-2">
-                  {wsConnection && (
-                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                      <div className="w-2 h-2 bg-green-400 rounded-full mr-1"></div>
-                      Connected
-                    </span>
-                  )}
-                </div>
+            <div className="max-h-[50dvh] overflow-y-auto bg-white border-b border-gray-200 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h1 className="truncate text-lg font-semibold text-gray-900" title={currentSession?.title}>
+                  {currentSession?.title || 'Chat Session'}
+                </h1>
+                {wsConnection && (
+                  <span className="inline-flex shrink-0 items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                    <span className="w-2 h-2 bg-green-400 rounded-full mr-1" />
+                    Connected
+                  </span>
+                )}
               </div>
+              <ChatModelPicker
+                meta={currentSession?.extra_metadata || {}}
+                saving={updateSessionMutation.isLoading}
+                onApply={(next) => updateSessionMutation.mutate({ sessionId, payload: { extra_metadata: next } })}
+              />
             </div>
 
             {/* Messages */}
@@ -530,23 +543,27 @@ const ChatPage: React.FC = () => {
             </div>
 
             {/* Message Input */}
-            <div className="bg-white border-t border-gray-200 p-4">
-              <form onSubmit={handleSendMessage} className="flex space-x-2">
+            <div className="shrink-0 bg-white border-t border-gray-200 p-3 sm:p-4">
+              <form onSubmit={handleSendMessage} className="flex items-center gap-2">
                 <Input
                   ref={inputRef}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleInputKeyDown}
-                  placeholder="Ask me anything about your documents... (Ctrl+K to focus, Enter to send)"
-                  className="flex-1"
+                  placeholder="Ask about your documents"
+                  aria-label="Message"
+                  fullWidth
                   disabled={sendMessageMutation.isLoading}
                 />
                 <Button
                   type="submit"
+                  variant="solid"
                   disabled={!message.trim() || sendMessageMutation.isLoading}
-                  icon={<Send className="w-4 h-4" />}
+                  className="shrink-0"
+                  aria-label="Send"
                 >
-                  Send
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span className="ml-2 hidden sm:inline">Send</span>
                 </Button>
               </form>
             </div>
@@ -611,16 +628,14 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, question, o
   const [kgLoading, setKgLoading] = React.useState(false);
   const [kgTrace, setKgTrace] = React.useState<RetrievalTrace | null>(null);
   const [kgError, setKgError] = React.useState<string | null>(null);
-  const sourceDocs = (message.source_documents || []) as Array<{
-    id: string;
-    title?: string;
-    score?: number;
-    source?: string;
-    chunk_id?: string;
-    snippet?: string;
-    download_url?: string;
-    url?: string;
-  }>;
+  const sourceDocs = React.useMemo(() => (message.source_documents || []).map(doc => {
+    const linkedJob = presentationIdFromLink(doc.url, API_BASE_URL);
+    return {
+      ...doc,
+      url: linkedJob ? undefined : doc.url,
+      presentationJobId: presentationIdFromLink(doc.download_url, API_BASE_URL) || linkedJob,
+    };
+  }), [message.source_documents]);
 
   const citationNumbers = React.useMemo(() => {
     if (!isAssistant || !message.content) return [];
@@ -651,7 +666,7 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, question, o
     navigate(`/documents/${encodeURIComponent(docId)}/graph`);
   };
 
-  const handleDownload = async (docId: string, downloadUrl?: string) => {
+  const handleDownload = async (docId: string) => {
     try {
       setDownloadingDocs(prev => new Set(prev).add(docId));
 
@@ -725,19 +740,20 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, question, o
       </div>
 
       {/* Message Content */}
-      <div className={`flex-1 max-w-3xl ${isUser ? 'text-right' : ''}`}>
-        <div className={`inline-block rounded-lg p-3 shadow-sm ${
+      <div className={`min-w-0 flex-1 max-w-3xl ${isUser ? 'text-right' : ''}`}>
+        <div className={`inline-block max-w-full rounded-lg p-3 shadow-sm ${
           isUser 
             ? 'bg-primary-600 text-white' 
             : 'bg-gray-100 text-gray-900 border border-gray-200 shadow-none'
         }`}>
           {isAssistant ? (
-            <ReactMarkdown 
+            <ChatMarkdown
+              presentationJobId={message.extra_metadata?.presentation_job_id}
               remarkPlugins={[remarkGfm]}
               className="prose prose-sm max-w-none"
             >
               {message.content}
-            </ReactMarkdown>
+            </ChatMarkdown>
           ) : (
             <p className="text-sm">{message.content}</p>
           )}
@@ -868,7 +884,11 @@ const ChatMessageComponent: React.FC<ChatMessageProps> = ({ message, question, o
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     )}
-                    {doc.id && (
+                    {doc.presentationJobId ? (
+                      <PresentationDownloadButton jobId={doc.presentationJobId}>
+                        Download PowerPoint
+                      </PresentationDownloadButton>
+                    ) : doc.id && (
                       <button
                         onClick={() => handleDownload(doc.id)}
                         disabled={downloadingDocs.has(doc.id)}

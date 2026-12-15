@@ -1,15 +1,15 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from 'react-query';
 import SettingsPage from '../SettingsPage';
 import { NotificationPreferences } from '../../types';
+import { ThemeProvider } from '../../contexts/ThemeContext';
 
 const mockUpdatePreferences = jest.fn().mockResolvedValue(undefined);
-
-jest.mock('react-router-dom', () => ({
-  ...jest.requireActual('react-router-dom'),
-  useSearchParams: () => [new URLSearchParams('tab=notifications')],
-}));
+const mockUpdateUser = jest.fn();
+const mockUpdateMyProfile = jest.fn();
+const mockAccount = { role: 'user', auth_provider: 'local' };
 
 const preferences: NotificationPreferences = {
   id: 'prefs-1',
@@ -53,12 +53,12 @@ jest.mock('../../contexts/AuthContext', () => ({
       username: 'alex',
       email: 'alex@example.com',
       full_name: 'Alex Example',
-      role: 'user',
+      ...mockAccount,
       is_active: true,
       is_verified: true,
       created_at: '2026-03-01T12:00:00Z',
     },
-    updateUser: jest.fn(),
+    updateUser: mockUpdateUser,
   }),
 }));
 
@@ -78,7 +78,7 @@ jest.mock('../../contexts/NotificationContext', () => ({
 }));
 
 jest.mock('../../services/api', () => ({
-  apiClient: {},
+  apiClient: { updateMyProfile: (...args: unknown[]) => mockUpdateMyProfile(...args) },
 }));
 
 jest.mock('react-hot-toast', () => ({
@@ -89,22 +89,98 @@ jest.mock('react-hot-toast', () => ({
   },
 }));
 
-describe('SettingsPage notifications tab', () => {
+function renderTab(tab: string) {
+  return render(
+    <MemoryRouter
+      initialEntries={[`/settings?tab=${tab}`]}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
+      <QueryClientProvider client={new QueryClient()}>
+        <ThemeProvider>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+}
+
+describe('SettingsPage', () => {
   beforeEach(() => {
-    mockUpdatePreferences.mockClear();
+    mockAccount.role = 'user';
+    mockAccount.auth_provider = 'local';
+  });
+
+  it('applies the appearance choice immediately', () => {
+    renderTab('appearance');
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(localStorage.getItem('kdb.theme')).toBe('light');
+  });
+
+  it('allows editing and saving the full name without changing identity fields', async () => {
+    const updated = { id: 'user-1', full_name: 'Alex Doe' };
+    mockUpdateMyProfile.mockResolvedValueOnce(updated);
+    renderTab('profile');
+    expect(screen.getByLabelText('Username')).toBeDisabled();
+    expect(screen.getByLabelText('Email')).toBeDisabled();
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toBeDisabled();
+    const field = screen.getByLabelText('Full Name');
+    fireEvent.change(field, { target: { value: 'Alex Doe ' } });
+    expect(field).toHaveValue('Alex Doe ');
+    fireEvent.click(save);
+    await waitFor(() => expect(mockUpdateUser).toHaveBeenCalledWith(updated));
+    expect(mockUpdateMyProfile).toHaveBeenCalledWith({ full_name: 'Alex Doe' });
+  });
+
+  it('keeps a rejected name editable and shows the reason', async () => {
+    mockUpdateMyProfile.mockRejectedValueOnce({ response: { data: { detail: 'Managed by directory' } } });
+    renderTab('profile');
+    const field = screen.getByLabelText('Full Name');
+    fireEvent.change(field, { target: { value: 'Unsaved' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText('Managed by directory')).toBeInTheDocument();
+    expect(field).toHaveValue('Unsaved');
+    expect(field).toBeEnabled();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it('explains directory-managed fields before a user tries to edit them', async () => {
+    mockAccount.auth_provider = 'ldap';
+    renderTab('profile');
+    expect(screen.getByLabelText('Full Name')).toBeDisabled();
+    expect(screen.getByText(/manages your name/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+    expect(await screen.findByText(/change your password in your organization/i)).toBeVisible();
+    expect(screen.queryByLabelText('Current Password')).not.toBeInTheDocument();
+  });
+
+  it('shows viewers why the full name is read-only', () => {
+    mockAccount.role = 'viewer';
+    renderTab('profile');
+    expect(screen.getByLabelText('Full Name')).toBeDisabled();
+    expect(screen.getByText(/read-only access/i)).toBeVisible();
+  });
+
+  it('lets users clear a numeric preference before typing its replacement', async () => {
+    renderTab('notifications');
+    const field = screen.getByRole('spinbutton', { name: /coverage threshold/i });
+    fireEvent.change(field, { target: { value: '' } });
+    expect(field).toHaveValue(null);
+    fireEvent.change(field, { target: { value: '0.85' } });
+    fireEvent.click(screen.getByRole('button', { name: /save preferences/i }));
+    await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledWith(expect.objectContaining({
+      research_note_citation_coverage_threshold: 0.85,
+    })));
   });
 
   it('saves the experiment run notification preference', async () => {
-    render(
-      <MemoryRouter
-        initialEntries={['/settings?tab=notifications']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
-        <Routes>
-          <Route path="/settings" element={<SettingsPage />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+    renderTab('notifications');
 
     expect(screen.getByText('Notification Preferences')).toBeInTheDocument();
 

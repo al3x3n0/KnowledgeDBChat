@@ -29,6 +29,7 @@ class DocumentSourceCreate(BaseModel):
 class DocumentSourceResponse(BaseModel):
     """Schema for document source response."""
 
+    can_delete_documents: bool = False
     id: UUID
     name: str
     source_type: str
@@ -78,6 +79,7 @@ class DocumentChunkResponse(BaseModel):
 class DocumentResponse(BaseModel):
     """Schema for document response."""
 
+    can_delete: bool = False
     id: UUID
     title: str
     content: Optional[str]

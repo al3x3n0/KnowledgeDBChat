@@ -24,6 +24,7 @@ import toast from 'react-hot-toast';
 import { useWorkflowStore, WorkflowNodeData } from './useWorkflowStore';
 import { nodeTypes } from './nodes';
 import WorkflowSidebar from './WorkflowSidebar';
+import { useJsonDrafts } from '../common/JsonObjectField';
 
 // Edge options
 const defaultEdgeOptions = {
@@ -38,6 +39,7 @@ interface WorkflowEditorProps {
 const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const { project, zoomIn, zoomOut } = useReactFlow();
+  const mappings = useJsonDrafts();
 
   // Store state and actions
   const nodes = useWorkflowStore((state) => state.nodes);
@@ -100,9 +102,33 @@ const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
     [project, addNode, selectNode, saveToHistory]
   );
 
+  const invalidNode = nodes.find(node => mappings.invalidKeys.includes(node.id));
+  const handleSave = useCallback(async () => {
+    if (invalidNode) {
+      selectNode(invalidNode.id);
+      toast.error(`Check the input mapping for ${invalidNode.data.label} before saving.`);
+      return;
+    }
+    if (isSaving) return;
+    try {
+      await onSave();
+    } catch {
+      // WorkflowEditorPage reports save and validation results.
+    }
+  }, [invalidNode, isSaving, onSave, selectNode]);
+
   // Keyboard shortcuts
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
+      if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+        event.preventDefault();
+        void handleSave();
+        return;
+      }
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.closest('input, textarea, select')) return;
+
       // Delete selected node
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedNodeId) {
         if (selectedNodeId !== 'start' && selectedNodeId !== 'end') {
@@ -122,13 +148,8 @@ const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
         redo();
       }
 
-      // Save: Ctrl+S
-      if (event.ctrlKey && event.key === 's') {
-        event.preventDefault();
-        onSave();
-      }
     },
-    [selectedNodeId, deleteNode, undo, redo, onSave]
+    [selectedNodeId, deleteNode, undo, redo, handleSave]
   );
 
   // Node click handler
@@ -144,26 +165,16 @@ const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
     selectNode(null);
   }, [selectNode]);
 
-  // Handle save
-  const handleSave = async () => {
-    try {
-      await onSave();
-      toast.success('Workflow saved');
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to save workflow');
-    }
-  };
-
   // Memoize node types to prevent recreation
   const memoizedNodeTypes = useMemo(() => nodeTypes, []);
 
   return (
-    <div className="flex h-full" onKeyDown={onKeyDown} tabIndex={0}>
+    <div className="flex h-full flex-col-reverse sm:flex-row" onKeyDown={onKeyDown} tabIndex={0}>
       {/* Sidebar */}
-      <WorkflowSidebar />
+      <WorkflowSidebar editor={mappings} />
 
       {/* Canvas */}
-      <div ref={reactFlowWrapper} className="flex-1 h-full">
+      <div ref={reactFlowWrapper} className="min-h-0 min-w-0 flex-1">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -183,9 +194,10 @@ const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
           minZoom={0.2}
           maxZoom={2}
         >
-          <Background gap={15} size={1} color="#e5e7eb" />
+          <Background gap={15} size={1} color="rgb(var(--gray-300))" />
           <Controls />
           <MiniMap
+            className="hidden sm:block"
             nodeColor={(node) => {
               switch (node.type) {
                 case 'startNode': return '#22c55e';
@@ -198,7 +210,7 @@ const WorkflowEditorInner: React.FC<WorkflowEditorProps> = ({ onSave }) => {
                 default: return '#6b7280';
               }
             }}
-            maskColor="#f3f4f6aa"
+            maskColor="rgb(var(--gray-100) / 0.7)"
           />
 
           {/* Toolbar */}

@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;450;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -14,50 +16,105 @@
   }
 }
 
-/* IBM Plex, because the two faces are designed as one family: prose in the
-   sans, values in the mono, and the same skeleton under both so a page set in
-   a mix does not read as two designs. Inter is gone — it was imported and
-   never used, since the body was mono. */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;450;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
-
 @layer base {
   * {
     @apply border-gray-200;
   }
-  
-  /* Prose is set in the sans; `font-mono` marks what is literally a value.
-     The app already made that distinction — 210 explicit `font-mono` usages
-     across 27 files — but the body font overrode it, so every label, heading
-     and paragraph came out monospaced too. Those 210 sites keep their mono;
-     everything else becomes readable at a glance. */
+
+  html {
+    @apply scroll-smooth bg-gray-50;
+    accent-color: theme('colors.primary.600');
+  }
+
   body {
     @apply bg-gray-50 text-gray-900 font-sans;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 
-  /* Global textbox defaults (avoid white-on-white and `text-white` inheritance). */
-  input[type="text"],
-  input[type="search"],
-  input[type="email"],
-  input[type="password"],
-  input[type="url"],
-  input[type="number"],
-  textarea,
-  select {
-    @apply bg-white text-gray-900 placeholder-gray-400;
-  }
-  
-  html {
-    @apply scroll-smooth;
+  ::selection {
+    @apply bg-primary-600 text-white;
   }
 
-  /* One focus treatment for the whole app.
-     `:focus-visible` rather than `:focus`, so a mouse click does not leave a
-     ring behind but a keyboard tab always does. Individual components no
-     longer need to remember this; they only override it when the ring needs
-     to sit on a different colour. */
+  /* Include inputs with no type (HTML defaults to text). The forms plugin
+     otherwise gives them a white background and inherits the parent's ink. */
+  input:where(:not([type="button"], [type="submit"], [type="reset"], [type="file"],
+                   [type="hidden"], [type="image"], [type="range"], [type="color"],
+                   [type="radio"], [type="checkbox"])),
+  textarea,
+  select {
+    @apply min-w-0 max-w-full bg-field text-gray-900 border-field-border;
+    caret-color: currentColor;
+  }
+
+  /* Keep horizontal padding utilities from putting text under the arrow. */
+  select:not([multiple], [size]:not([size="1"])) {
+    padding-inline-end: 2.25rem;
+  }
+
+  select option,
+  select optgroup {
+    @apply bg-field text-gray-900;
+  }
+
+  /* Many forms use the lighter panel divider on controls. Give those
+     fields a visible edge without overriding validation or focus colors. */
+  :is(input, textarea, select).border-gray-300:where(:not(:focus, :checked, [aria-invalid="true"])) {
+    @apply border-field-border;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-gray-400 opacity-100;
+  }
+
+  input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+
+  [contenteditable="true"] {
+    @apply text-gray-900;
+    caret-color: currentColor;
+  }
+
+  input:is([type="radio"], [type="checkbox"]) {
+    /* The forms plugin draws a white check or dot on currentColor. */
+    color: theme('backgroundColor.primary.600');
+    --tw-ring-offset-color: theme('colors.surface');
+  }
+
+  input:is([type="radio"], [type="checkbox"]):where(:not(:checked, :indeterminate)) {
+    @apply bg-field border-field-border;
+  }
+
+  :is(input, textarea, select):disabled {
+    @apply cursor-not-allowed;
+  }
+
+  :is(input, textarea, select):disabled:where(:not([type="radio"], [type="checkbox"], [type="range"], [type="file"], [type="color"])) {
+    @apply bg-gray-100 text-gray-600;
+    -webkit-text-fill-color: currentColor;
+    opacity: 1;
+  }
+
+  /* Browser autofill can replace the background without changing the text. */
+  :is(input, textarea, select):-webkit-autofill,
+  :is(input, textarea, select):-webkit-autofill:focus {
+    -webkit-text-fill-color: theme('colors.gray.900');
+    caret-color: theme('colors.gray.900');
+    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+      inset 0 0 0 1000px theme('colors.field');
+  }
+
   :focus-visible {
-    @apply outline-none ring-2 ring-primary-600/70 ring-offset-2 ring-offset-gray-50;
+    @apply outline outline-2 outline-offset-2 outline-primary-600;
+  }
+
+  :is(input, textarea, select):focus {
+    @apply border-primary-600 ring-primary-600;
+  }
+
+  :is(input, textarea, select)[aria-invalid="true"] {
+    @apply border-red-500 ring-red-500;
   }
 
   /* Honour the system setting. Everything below animates for polish, not for
@@ -74,81 +131,43 @@
   }
 }
 
-@layer utilities {
-  /* Map legacy `bg-white` surfaces to terminal background without breaking `text-white`. */
-  .bg-white {
-    background-color: theme('colors.gray.50') !important;
-  }
+/* React Flow loads its own light surfaces with the editor bundle. */
+.react-flow .react-flow__controls-button,
+.react-flow .react-flow__minimap {
+  @apply bg-surface text-gray-700 border-gray-200;
+}
 
-  .hover\\:bg-white:hover {
-    background-color: theme('colors.gray.100') !important;
-  }
+.react-flow .react-flow__controls-button:hover {
+  @apply bg-gray-100 text-gray-900;
+}
 
-  /*
-   * Prevent white-on-white inputs when a parent sets `text-white`:
-   * Many pages use `bg-white` on inputs/selects without an explicit `text-*`.
-   */
-  input.bg-white,
-  textarea.bg-white,
-  select.bg-white,
-  input.bg-gray-50,
-  textarea.bg-gray-50,
-  select.bg-gray-50 {
-    @apply text-gray-900 placeholder-gray-400;
-  }
+.react-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.react-flow .react-flow__attribution {
+  @apply bg-surface;
+}
+
+.react-flow .react-flow__attribution a {
+  @apply text-gray-500;
 }
 
 @layer components {
-  /*
-   * The card pattern, lifted where it already stands.
-   *
-   * 127 cards across 17 files are written as `bg-white border
-   * border-gray-200 rounded-*`. Rewriting them all to a `surface-1` utility
-   * was the tidier-looking change and the wrong one: 38 places in the test
-   * suite navigate the DOM with `closest('.bg-white')` and
-   * `closest('.border.rounded-lg.p-4')`, so the rename broke 25 tests to
-   * achieve a purely visual result.
-   *
-   * Matching the compound selector instead gives every one of those cards the
-   * plane, the top hairline and the ambient shadow with no markup change and
-   * no test churn. `.bg-white` is already remapped below, so this extends a
-   * decision the codebase had made rather than introducing a new one.
-   *
-   * The `:not()` clauses keep it off form controls, which share the
-   * background colour but are wells rather than raised surfaces.
-   */
-  .bg-white.border-gray-200:not(input):not(textarea):not(select) {
-    background-color: theme('colors.gray.100') !important;
-    border-top-color: theme('colors.gray.300');
-    box-shadow: theme('boxShadow.level-1');
-  }
-
-  /*
-   * Surfaces: the elevation system, as four utilities.
-   *
-   * Height on a dark UI is carried by the plane, not by the shadow. Each level
-   * is a lighter surface than the one beneath, with a hairline top edge (light
-   * falls from above, so the top border catches it and the bottom does not)
-   * and an ambient shadow for separation. Reach for these instead of
-   * assembling bg + border + shadow at each call site.
-   */
   .surface-0 {
     @apply bg-gray-50 border border-gray-200;
   }
 
   .surface-1 {
-    @apply bg-gray-100 border border-gray-200 shadow-level-1;
-    border-top-color: theme('colors.gray.300');
+    @apply bg-surface border border-gray-200 shadow-level-1;
   }
 
   .surface-2 {
-    @apply bg-gray-200 border border-gray-300 shadow-level-2;
-    border-top-color: theme('colors.gray.400');
+    @apply bg-surface border border-gray-300 shadow-level-2;
   }
 
   .surface-3 {
-    @apply bg-gray-200 border border-gray-300 shadow-level-3;
-    border-top-color: theme('colors.gray.400');
+    @apply bg-surface border border-gray-300 shadow-level-3;
   }
 
   /* A surface that answers the pointer: rises one level, and its edge warms
@@ -231,7 +250,7 @@
   /* Custom scrollbar */
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgb(45 252 154) transparent;
+    scrollbar-color: theme('colors.gray.400') transparent;
   }
   
   .scrollbar-thin::-webkit-scrollbar {
@@ -243,12 +262,12 @@
   }
   
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: rgb(45 252 154);
+    background-color: theme('colors.gray.400');
     border-radius: 3px;
   }
   
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(25 199 123);
+    background-color: theme('colors.primary.600');
   }
 
   /* Chat bubble animations */
@@ -288,12 +307,12 @@
 
   /* Input styles */
   .input-primary {
-    @apply block w-full rounded-md border-gray-300 bg-gray-50 text-gray-900 shadow-none focus:border-primary-700 focus:ring-primary-700 sm:text-sm;
+    @apply block w-full rounded-md border-field-border bg-field text-gray-900 shadow-none focus:border-primary-700 focus:ring-primary-700 sm:text-sm;
   }
 
   /* Card styles */
   .card {
-    @apply bg-gray-100 rounded-md shadow-none border border-gray-200 p-6;
+    @apply bg-surface rounded-md shadow-level-1 border border-gray-200 p-6;
   }
   
   .card-hover {

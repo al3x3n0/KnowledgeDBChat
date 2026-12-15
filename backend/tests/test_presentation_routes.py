@@ -9,6 +9,8 @@ page size returned every job.
 from __future__ import annotations
 
 import io
+from unittest.mock import AsyncMock
+from urllib.parse import unquote
 from uuid import uuid4
 
 import pytest
@@ -18,8 +20,10 @@ from app.api.endpoints import presentations
 from app.models.presentation import PresentationJob, PresentationTemplate
 from app.schemas.presentation import (
     PresentationJobCreate,
+    PresentationOutline,
     PresentationTemplateCreate,
     PresentationTemplateUpdate,
+    SlideContent,
 )
 from app.services.storage_service import StorageService
 
@@ -268,6 +272,95 @@ class TestTemplates:
 
 
 class TestJobs:
+    @pytest.mark.asyncio
+    async def test_chat_job_becomes_an_authenticated_powerpoint_download(
+        self,
+        client,
+        db_session,
+        test_user,
+        auth_headers,
+        admin_headers,
+        storage,
+        queued,
+        monkeypatch,
+    ):
+        from pptx import Presentation
+
+        from app.core.config import settings
+        from app.services.agent_service import AgentService
+        from app.services.presentation_generator import PresentationGeneratorService
+        from app.tasks import presentation_tasks
+        from tests.conftest import TestSessionLocal
+        from tests.factories import create_test_document, create_test_document_source
+
+        source = await create_test_document_source(db_session, source_type="arxiv")
+        await create_test_document(db_session, source)
+        title = "Обзор исследований"
+        result = await AgentService()._tool_generate_slides_for_source(
+            {
+                "source_id": str(source.id),
+                "title": title,
+                "include_diagrams": False,
+                "slide_count": 3,
+            },
+            test_user.id,
+            db_session,
+        )
+        job_id = result["presentation_job_id"]
+        assert queued == [job_id]
+        assert result["title"] == title and result["status"] == "pending"
+        path = f"/api/v1/presentations/{job_id}"
+        pending = client.get(path, headers=auth_headers).json()
+        assert pending["download_url"] is None
+        assert client.get(f"{path}/download", headers=auth_headers).status_code == 400
+
+        # Run the worker and real PPTX builder with deterministic model output.
+        outline = PresentationOutline(
+            title=title,
+            slides=[
+                SlideContent(slide_number=1, slide_type="title", title=title),
+                SlideContent(slide_number=2, slide_type="content", title="Results"),
+                SlideContent(slide_number=3, slide_type="summary", title="Summary"),
+            ],
+        )
+        for method, value in (
+            ("_load_user_settings", None),
+            ("_gather_context", "Research"),
+            ("_generate_outline", outline),
+            ("_generate_slide_content", outline),
+        ):
+            monkeypatch.setattr(
+                PresentationGeneratorService, method, AsyncMock(return_value=value)
+            )
+        monkeypatch.setattr(
+            presentation_tasks, "create_celery_session", lambda: TestSessionLocal
+        )
+        monkeypatch.setattr(presentation_tasks, "_publish_progress", AsyncMock())
+        await presentation_tasks._generate_presentation_async(job_id, str(test_user.id))
+
+        ready = client.get(path, headers=auth_headers).json()
+        assert ready["status"] == "completed"
+        assert ready["generated_outline"]["title"] == title
+        url = ready["download_url"]
+        assert url == f"{path}/download"
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=admin_headers).status_code == 404
+        headers = dict(auth_headers)
+        if settings.cors_allowed_origins:
+            headers["Origin"] = settings.cors_allowed_origins[0]
+        response = client.get(url, headers=headers)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == PPTX
+        if "Origin" in headers:
+            assert (
+                "Content-Disposition"
+                in response.headers["access-control-expose-headers"]
+            )
+        assert title in unquote(response.headers["content-disposition"])
+        assert response.content == storage.files[ready["file_path"]]
+        assert ready["file_size"] == len(response.content)
+        assert len(Presentation(io.BytesIO(response.content)).slides) == 3
+
     @pytest.mark.asyncio
     async def test_creating_one_queues_it(self, db_session, test_user, queued):
         made = await presentations.create_presentation(

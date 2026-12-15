@@ -8,6 +8,7 @@
 tests/test_chat_tags_stats_kg_tools.py
 tests/test_chat_document_read_tools.py
 tests/test_chat_document_write_tools.py
+tests/test_document_deletion.py
 tests/test_memory_ownership_and_summary.py
 tests/test_admin_source_schedule.py
 tests/test_job_dispatch.py

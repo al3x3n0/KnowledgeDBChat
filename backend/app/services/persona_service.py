@@ -10,11 +10,13 @@ from typing import Any, Dict, Iterable, Optional
 from uuid import UUID
 
 from sqlalchemy import and_, delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document
 from app.models.persona import DocumentPersonaDetection, Persona
 from app.models.user import User
+from app.services.config_values import parse_uuid
 
 
 class PersonaService:
@@ -48,7 +50,11 @@ class PersonaService:
 
     async def _get_by_name(self, db: AsyncSession, name: str) -> Optional[Persona]:
         result = await db.execute(
-            select(Persona).where(func.lower(Persona.name) == name.lower())
+            select(Persona).where(
+                func.lower(Persona.name) == name.lower(),
+                Persona.platform_id.is_(None),
+                Persona.user_id.is_(None),
+            )
         )
         return result.scalar_one_or_none()
 
@@ -69,14 +75,20 @@ class PersonaService:
         persona: Optional[Persona] = None
         if platform_id:
             persona = await self._get_by_platform_id(db, platform_id)
-        if not persona and name:
+        if persona and link_user_id and persona.user_id != link_user_id:
+            # An old name match may have linked this record to someone else.
+            # Keep the ambiguous record untouched, even on the next upload.
+            platform_id = f"account:{link_user_id}"
+            persona = await self._get_by_platform_id(db, platform_id)
+            if persona and persona.user_id != link_user_id:
+                raise ValueError("Conflicting persona account links")
+        # A display name can be edited and shared by unrelated accounts.
+        # Never relink another account's uploads by matching their name.
+        if not platform_id and not link_user_id and name:
             persona = await self._get_by_name(db, name.strip())
 
         if persona:
             updated = False
-            if link_user_id and persona.user_id != link_user_id:
-                persona.user_id = link_user_id
-                updated = True
             if defaults:
                 for key, value in defaults.items():
                     if value is None:
@@ -99,8 +111,18 @@ class PersonaService:
             for key, value in defaults.items():
                 if value is not None and hasattr(persona, key):
                     setattr(persona, key, value)
-        db.add(persona)
-        await db.flush()
+        try:
+            async with db.begin_nested():
+                db.add(persona)
+                await db.flush()
+        except IntegrityError:
+            # Concurrent first uploads can create the same unique platform ID.
+            if not platform_id:
+                raise
+            existing = await self._get_by_platform_id(db, platform_id)
+            if not existing or (link_user_id and existing.user_id != link_user_id):
+                raise
+            return existing
         return persona
 
     async def ensure_user_persona(self, db: AsyncSession, user: User) -> Persona:
@@ -127,6 +149,18 @@ class PersonaService:
             persona.is_active = user.is_active
             await db.flush()
         return persona
+
+    async def owner_id_for_user(
+        self, db: AsyncSession, user_id: Optional[UUID]
+    ) -> Optional[UUID]:
+        """Link a new document to its creating account, if one exists."""
+        account_id = parse_uuid(user_id)
+        if account_id is None:
+            return None
+        user = await db.get(User, account_id)
+        if user is None:
+            return None
+        return (await self.ensure_user_persona(db, user)).id
 
     async def assign_document_owner(
         self,

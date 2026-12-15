@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
+import NumberInput from '../components/common/NumberInput';
 import { apiClient, GitRepoRequestPayload, ArxivRequestPayload } from '../services/api';
 import type {
   Document as KnowledgeDocument,
@@ -61,10 +62,13 @@ import { formatFileSize } from '../utils/formatting';
 import toast from 'react-hot-toast';
 
 // Helpers for naming
-const getBaseName = (document: KnowledgeDocument): string => {
-  const original = document.extra_metadata?.original_filename || document.title || '';
-  return original.replace(/\.[^.]+$/, '');
+const getOriginalName = (document: KnowledgeDocument): string => {
+  const name = document.extra_metadata?.original_filename;
+  return typeof name === 'string' && name.trim() ? name : document.title || '';
 };
+
+const getBaseName = (document: KnowledgeDocument): string =>
+  getOriginalName(document).replace(/\.[^.]+$/, '');
 
 const getDisplayTitle = (document: KnowledgeDocument): string => {
   // Display without extension while converting/after upload
@@ -75,7 +79,7 @@ const getDownloadFilename = (document: KnowledgeDocument): string => {
   const base = getBaseName(document) || `document_${document.id}`;
   // Choose extension based on current file_type or original
   if (document.file_type === 'video/mp4') return `${base}.mp4`;
-  const original = document.extra_metadata?.original_filename || document.title || '';
+  const original = getOriginalName(document);
   const m = original.match(/\.([^.]+)$/);
   return m ? `${base}.${m[1]}` : base;
 };
@@ -178,7 +182,6 @@ const DocumentsPage: React.FC = () => {
   const [selectedDocument, setSelectedDocument] = useState<KnowledgeDocument | null>(null);
   const [initialSeekSeconds, setInitialSeekSeconds] = useState<number | null>(null);
   const [previousTranscriptId, setPreviousTranscriptId] = useState<string | null>(null);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [documentToDelete, setDocumentToDelete] = useState<string | null>(null);
   const [docxEditorOpen, setDocxEditorOpen] = useState(false);
   const [documentToEdit, setDocumentToEdit] = useState<KnowledgeDocument | null>(null);
@@ -456,7 +459,7 @@ const DocumentsPage: React.FC = () => {
 
   // Fetch documents
   const { data: allDocuments, isLoading: documentsLoading, refetch: refetchDocuments } = useQuery<KnowledgeDocument[]>(
-    ['documents', debouncedSearchQuery, selectedSource, selectedFolderKey, ownerPersonaFilter, speakerPersonaFilter],
+    ['documents', user?.id, user?.role, debouncedSearchQuery, selectedSource, selectedFolderKey, ownerPersonaFilter, speakerPersonaFilter],
     () => apiClient.getDocuments({
       search: debouncedSearchQuery || undefined,
       source_id: selectedSource || undefined,
@@ -807,7 +810,7 @@ const DocumentsPage: React.FC = () => {
 
   // Fetch document sources
   const { data: sources } = useQuery<DocumentSource[]>(
-    'documentSources',
+    ['documentSources', user?.id, user?.role],
     () => apiClient.getDocumentSources(),
     {
       refetchOnWindowFocus: false,
@@ -1099,7 +1102,6 @@ const DocumentsPage: React.FC = () => {
     (documentId: string) => apiClient.deleteDocument(documentId),
     {
       onSuccess: () => {
-        queryClient.invalidateQueries('documents');
         toast.success('Document deleted successfully');
       },
       onError: (error: any) => {
@@ -1107,6 +1109,8 @@ const DocumentsPage: React.FC = () => {
         const errorMessage = error?.response?.data?.detail || error?.message || 'Failed to delete document';
         toast.error(errorMessage);
       },
+      // Ownership can change while a confirmation is open.
+      onSettled: () => queryClient.invalidateQueries('documents'),
     }
   );
 
@@ -1181,14 +1185,16 @@ const DocumentsPage: React.FC = () => {
           return next;
         });
         setPendingSourceIds((prev) => prev.filter((id) => id !== sourceId));
-        queryClient.invalidateQueries('documents');
-        queryClient.invalidateQueries('documentSources');
         refetchActiveGitStatuses();
       },
       onError: (error: any) => {
         const message = error?.response?.data?.detail || error?.message || 'Failed to delete documents';
         toast.error(message);
       },
+      onSettled: () => Promise.all([
+        queryClient.invalidateQueries('documents'),
+        queryClient.invalidateQueries('documentSources'),
+      ]),
     }
   );
   const deletingRepoSourceId = deleteRepoDocumentsMutation.variables as string | undefined;
@@ -1209,17 +1215,13 @@ const DocumentsPage: React.FC = () => {
   );
   const cancelingSourceId = cancelSourceMutation.variables as string | undefined;
 
-  const handleDeleteDocument = (documentId: string) => {
-    setDocumentToDelete(documentId);
-    setDeleteConfirmOpen(true);
-  };
+  const deleteTarget = allDocuments?.find(
+    (doc) => doc.id === documentToDelete && doc.can_delete === true && !getDocFlags(doc).isTranscoding
+  );
 
   const confirmDeleteDocument = () => {
-    if (documentToDelete) {
-      deleteDocumentMutation.mutate(documentToDelete);
-      setDeleteConfirmOpen(false);
-      setDocumentToDelete(null);
-    }
+    if (deleteTarget) deleteDocumentMutation.mutate(deleteTarget.id);
+    setDocumentToDelete(null);
   };
 
   const handleReprocessDocument = (documentId: string) => {
@@ -1255,6 +1257,9 @@ const DocumentsPage: React.FC = () => {
         firstDoc?.source?.name ||
         'Repository';
       const fileCount = repoDocs.length;
+      const canDeleteFiles = repoDocs.every(
+        (doc) => doc.source.can_delete_documents === true && doc.can_delete === true
+      );
       const progress = sourceProgress[sourceId];
       const pending = combinedPendingSourceIds.includes(sourceId);
       const isExpanded = expandedRepos[sourceId] ?? false;
@@ -1300,21 +1305,21 @@ const DocumentsPage: React.FC = () => {
               >
                 {isExpanded ? 'Hide files' : 'Browse files'}
               </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={fileCount === 0 || deleteRepoDocumentsMutation.isLoading}
-                loading={deleteRepoDocumentsMutation.isLoading && deletingRepoSourceId === sourceId}
-                onClick={() => {
-                  if (fileCount === 0) return;
-                  if (!window.confirm(`Delete all ${fileCount} files from ${repoLabel}? This cannot be undone.`)) {
-                    return;
-                  }
-                  deleteRepoDocumentsMutation.mutate(sourceId);
-                }}
-              >
-                Delete files
-              </Button>
+              {canDeleteFiles && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={deleteRepoDocumentsMutation.isLoading || repoDocs.some((doc) => getDocFlags(doc).isTranscoding)}
+                  loading={deleteRepoDocumentsMutation.isLoading && deletingRepoSourceId === sourceId}
+                  onClick={() => {
+                    if (window.confirm(`Delete all files from ${firstDoc.source.name || repoLabel}, including files outside this view? This cannot be undone.`)) {
+                      deleteRepoDocumentsMutation.mutate(sourceId);
+                    }
+                  }}
+                >
+                  Delete files
+                </Button>
+              )}
             </div>
           </div>
           {(percent !== undefined || progress?.remaining_formatted) && (
@@ -1547,12 +1552,10 @@ const DocumentsPage: React.FC = () => {
   }) {
     const ownerPersona = document.owner_persona;
     const { isTranscoding, isTranscribing, isSummarizing } = getDocFlags(document);
-    // Button variant styles are tuned for the app-wide inverted-gray theme; override here for
-    // document-card actions so they look intentional and stay readable on white cards.
     const actionBtnClass =
       'bg-primary-50 text-primary-900 border border-primary-300 hover:bg-primary-100 focus:ring-primary-700';
     const dangerBtnClass =
-      'bg-red-50 text-red-800 border border-red-300 hover:bg-red-100 focus:ring-red-500';
+      'ml-auto bg-red-50 text-red-800 border border-red-300 hover:bg-red-100 focus:ring-red-500';
     return (
       <div
         // Draggable onto a user folder in the tree. The payload is a list even
@@ -1568,14 +1571,14 @@ const DocumentsPage: React.FC = () => {
         }}
         className="bg-white border border-gray-200 rounded-lg p-4 transition-all duration-fast ease-ui hover:shadow-level-2 hover:-translate-y-px hover:border-gray-400 duration-200"
       >
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]">
           <div className="flex-1 min-w-0">
             {/* Title and status */}
             <div className="flex items-center space-x-2 mb-2">
               {isVideoAudio(document) && (
                 <Video className="w-5 h-5 text-primary-600 flex-shrink-0" />
               )}
-              <h3 className="panel-title truncate">
+              <h3 id={`doc-title-${document.id}`} className="panel-title truncate" title={document.title}>
                 {getDisplayTitle(document)}
               </h3>
               <div className="flex items-center space-x-1 ml-auto">
@@ -1669,7 +1672,7 @@ const DocumentsPage: React.FC = () => {
               )}
 
             {/* Metadata */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-gray-600 mb-3">
+            <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-gray-600">
               <div>
                 <span className="font-medium">Source:</span>
                 <span className="ml-1">{document.source.name}</span>
@@ -1773,7 +1776,7 @@ const DocumentsPage: React.FC = () => {
           </div>
 
           {/* Actions */}
-          <div className="flex flex-wrap gap-2 lg:justify-end lg:shrink-0">
+          <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 pt-3">
             <Button
               variant="ghost"
               size="sm"
@@ -1962,17 +1965,6 @@ const DocumentsPage: React.FC = () => {
                 Edit
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className={dangerBtnClass}
-              icon={<Trash2 className="w-4 h-4" />}
-              onClick={() => handleDeleteDocument(document.id)}
-              disabled={isTranscoding}
-              loading={deleteDocumentMutation.isLoading}
-            >
-              Delete
-            </Button>
             {user?.role === 'admin' && (
               <Button
                 variant="ghost"
@@ -1983,6 +1975,20 @@ const DocumentsPage: React.FC = () => {
                 loading={reprocessDocumentMutation.isLoading}
               >
                 Reprocess
+              </Button>
+            )}
+            {document.can_delete === true && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={dangerBtnClass}
+                aria-describedby={`doc-title-${document.id}`}
+                icon={<Trash2 className="w-4 h-4" />}
+                onClick={() => setDocumentToDelete(document.id)}
+                disabled={isTranscoding}
+                loading={deleteDocumentMutation.isLoading}
+              >
+                Delete
               </Button>
             )}
           </div>
@@ -2032,7 +2038,7 @@ const DocumentsPage: React.FC = () => {
   }, [activeTab, highlightIngestionSourceId, activeGitStatuses, activeGitRequests, combinedPendingSourceIds, sourceProgress]);
 
   return (
-    <div className="flex h-full min-w-0 flex-col">
+    <div className="flex min-w-0 shrink-0 flex-col lg:h-full lg:shrink">
       {/* Header */}
       <div className="border-b border-gray-200 bg-white p-4 lg:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -2103,6 +2109,7 @@ const DocumentsPage: React.FC = () => {
             <div className="min-w-0 basis-full sm:flex-1 sm:min-w-[min(100%,220px)]">
               <Input
                 placeholder="Search documents..."
+                aria-label="Search documents"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 leftIcon={<Search className="w-4 h-4" />}
@@ -2168,7 +2175,7 @@ const DocumentsPage: React.FC = () => {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-auto">
+      <div className="lg:flex-1 lg:overflow-auto">
         {activeTab === 'repos' ? (
           <div className="p-6">
             <div className="bg-white border border-gray-200 rounded-lg p-4">
@@ -2560,8 +2567,7 @@ const DocumentsPage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Max Results per Query</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={200}
                       value={arxivForm.maxResults}
@@ -2837,19 +2843,21 @@ const DocumentsPage: React.FC = () => {
 
       {/* Delete Confirmation Modal */}
       <ConfirmationModal
-        isOpen={deleteConfirmOpen}
-        onClose={() => {
-          setDeleteConfirmOpen(false);
-          setDocumentToDelete(null);
-        }}
+        isOpen={!!deleteTarget}
+        onClose={() => setDocumentToDelete(null)}
         onConfirm={confirmDeleteDocument}
         title="Delete Document"
-        message="Are you sure you want to delete this document? This action cannot be undone."
         confirmText="Delete"
         cancelText="Cancel"
         variant="danger"
         isLoading={deleteDocumentMutation.isLoading}
-      />
+      >
+        {deleteTarget && (
+          <p className="text-gray-700 [overflow-wrap:anywhere]">
+            Delete <strong><bdi>{getOriginalName(deleteTarget)}</bdi></strong> from the shared library? This cannot be undone.
+          </p>
+        )}
+      </ConfirmationModal>
     </div>
   );
 };
@@ -3262,26 +3270,28 @@ const IngestUrlModal: React.FC<IngestUrlModalProps> = ({ isAdmin, onClose, onSuc
 
           {isWebMode && followLinks && (
             <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Max pages"
-                type="number"
-                min={1}
-                max={25}
-                value={String(maxPages)}
-                onChange={(e) => setMaxPages(parseInt(e.target.value || '1', 10))}
-                disabled={isRunning}
-                fullWidth
-              />
-              <Input
-                label="Max depth"
-                type="number"
-                min={0}
-                max={5}
-                value={String(maxDepth)}
-                onChange={(e) => setMaxDepth(parseInt(e.target.value || '0', 10))}
-                disabled={isRunning}
-                fullWidth
-              />
+              <label className="text-sm font-medium text-gray-700">
+                Max pages
+                <NumberInput
+                  className="input-primary mt-1"
+                  min={1}
+                  max={25}
+                  value={maxPages}
+                  onChange={(e) => setMaxPages(parseInt(e.target.value, 10))}
+                  disabled={isRunning}
+                />
+              </label>
+              <label className="text-sm font-medium text-gray-700">
+                Max depth
+                <NumberInput
+                  className="input-primary mt-1"
+                  min={0}
+                  max={5}
+                  value={maxDepth}
+                  onChange={(e) => setMaxDepth(parseInt(e.target.value, 10))}
+                  disabled={isRunning}
+                />
+              </label>
             </div>
           )}
 

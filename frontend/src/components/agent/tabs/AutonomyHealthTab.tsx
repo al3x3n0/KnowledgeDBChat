@@ -25,6 +25,7 @@ import toast from 'react-hot-toast';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from 'react-query';
 
+import NumberInput from '../../common/NumberInput';
 import { apiClient } from '../../../services/api';
 import type {
   ResearchMonitorAnalyticsResponse,
@@ -878,8 +879,7 @@ export const AutonomyHealthTab: React.FC<AutonomyHealthTabProps> = ({
                       ].map(([label, key]) => (
                         <label key={`${customerRow.customer}-${key}`} className="block">
                           <div className="text-[11px] text-gray-600 mb-1">{label}</div>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
                             value={(customerBudgetDraft as any)[key]}
@@ -1820,8 +1820,7 @@ export const AutonomyHealthTab: React.FC<AutonomyHealthTabProps> = ({
                         <label key={String(key)} className="block">
                           <div className="text-xs font-medium text-amber-900">{label}</div>
                           <div className="text-[11px] text-amber-800 mb-1">Used {used}</div>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             className="w-full border border-amber-300 rounded-lg px-3 py-2 text-sm bg-white"
                             value={(budgetDraft as any)[key]}

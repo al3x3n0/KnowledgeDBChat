@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.document import Document, DocumentSource
+from app.models.persona import Persona
 from app.services.agent_tool_dispatch import (
     AgentToolExecutionContext,
     build_autonomous_document_provider,
@@ -396,6 +397,8 @@ async def test_merge_stores_one_document_built_from_its_sources(db_session, test
     assert len(stored) == 1
     merged = stored[0]
     assert merged.title == "Combined"
+    owner = await db_session.get(Persona, merged.owner_persona_id)
+    assert owner.user_id == test_user.id
     assert merged.content == expected
     assert merged.content_hash == hashlib.sha256(expected.encode()).hexdigest()
     assert merged.file_size == len(expected.encode())

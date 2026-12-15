@@ -3,7 +3,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
   Database,
   LogOut,
@@ -14,6 +14,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import Button from './common/Button';
+import ThemePicker from './common/ThemePicker';
 import AgentWidget from './agent/AgentWidget';
 import NotificationBell from './notifications/NotificationBell';
 import { useQuery } from 'react-query';
@@ -72,6 +73,8 @@ const Layout: React.FC = () => {
       ctrlKey: true,
       preventDefault: true,
       handler: () => {
+        // The active chat uses this shortcut to focus the message field.
+        if (matchPath('/chat/:sessionId', location.pathname)) return;
         setSidebarOpen(true);
         // The rail may have just been revealed, so focus after it paints.
         requestAnimationFrame(() => navFilterRef.current?.focus());
@@ -187,7 +190,7 @@ const Layout: React.FC = () => {
   }, [systemHealth, user]);
 
   return (
-    <div className="h-screen flex overflow-hidden bg-gray-50">
+    <div className="h-screen supports-[height:100dvh]:h-[100dvh] flex overflow-hidden bg-gray-50">
       {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <div 
@@ -200,9 +203,9 @@ const Layout: React.FC = () => {
 
       {/* Sidebar: doors on the left, the active door's sections beside them */}
       <div className={`
-        fixed inset-y-0 left-0 flex w-[344px] bg-gray-50 shadow-level-3 md:shadow-none transform transition-transform duration-slow ease-enter z-50
-        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-        md:translate-x-0 md:static md:inset-0
+        fixed inset-y-0 left-0 flex w-[344px] max-w-full shrink-0 bg-gray-50 shadow-level-3 md:shadow-none transform transition-transform duration-slow ease-enter z-50
+        ${sidebarOpen ? 'translate-x-0' : 'invisible -translate-x-full'}
+        md:visible md:translate-x-0 md:static md:inset-0
       `}>
 
         {/* Doors. The deepest plane in the app: everything else sits above it. */}
@@ -304,13 +307,14 @@ const Layout: React.FC = () => {
         {/* Sections of the active door, or filter results across all of them.
             One plane above the door rail, so the two read as depth rather
             than as a single panel split by a line. */}
-        <div className="flex-1 min-w-0 flex flex-col bg-gray-100">
+        <div className="flex-1 min-w-0 flex flex-col bg-gray-100 border-r border-gray-200">
           <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-gray-200 px-4">
             <span className="min-w-0 text-xs font-semibold uppercase leading-tight tracking-wide text-gray-600">
               {filterResults ? 'Results' : activeDoor?.name}
             </span>
             <button
               className="shrink-0 text-gray-700 hover:text-gray-900 md:hidden"
+              aria-label="Close navigation"
               onClick={() => setSidebarOpen(false)}
             >
               <X className="w-5 h-5" />
@@ -330,9 +334,8 @@ const Layout: React.FC = () => {
               }}
               aria-label="Search every destination"
               placeholder="Filter…"
-              className="w-full px-3 py-2 text-sm rounded-md bg-gray-50 border border-gray-300
-                shadow-[inset_0_1px_2px_0_rgb(0_0_0_/_0.35)]
-                transition-all duration-fast ease-ui
+              className="w-full px-3 py-2 text-sm rounded-md border
+                transition-shadow duration-fast ease-ui
                 hover:border-gray-400
                 focus:outline-none focus:ring-0 focus:border-primary-600 focus:shadow-accent-glow"
             />
@@ -398,10 +401,10 @@ const Layout: React.FC = () => {
           </nav>
 
           {/* The three things started most often, kept one click away. */}
-          <div className="px-3 pb-3 grid grid-cols-3 gap-2 border-t border-gray-200 pt-3">
+          <div className="p-2 grid grid-cols-[1fr_auto_1fr] gap-1 border-t border-gray-200">
             <button
               type="button"
-              className="px-2 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
+              className="px-1 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
                 transition-all duration-fast ease-ui active:translate-y-px
                 hover:bg-gray-300 hover:text-gray-900 hover:border-gray-400 hover:shadow-level-1"
               onClick={() => handleQuickNav('/chat')}
@@ -410,7 +413,7 @@ const Layout: React.FC = () => {
             </button>
             <button
               type="button"
-              className="px-2 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
+              className="px-1 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
                 transition-all duration-fast ease-ui active:translate-y-px
                 hover:bg-gray-300 hover:text-gray-900 hover:border-gray-400 hover:shadow-level-1"
               onClick={() => handleQuickNav('/documents')}
@@ -419,7 +422,7 @@ const Layout: React.FC = () => {
             </button>
             <button
               type="button"
-              className="px-2 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
+              className="px-1 py-2 text-xs font-medium rounded-md bg-gray-200 text-gray-700 border border-gray-300
                 transition-all duration-fast ease-ui active:translate-y-px
                 hover:bg-gray-300 hover:text-gray-900 hover:border-gray-400 hover:shadow-level-1"
               onClick={() => handleQuickNav('/autonomous-agents')}
@@ -431,23 +434,24 @@ const Layout: React.FC = () => {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0">
         {/* Top navigation */}
-        <header className="bg-gray-100 border-b border-gray-200 shadow-level-1 h-16 flex items-center justify-between px-4 md:px-6 relative z-10">
+        <header className="bg-surface border-b border-gray-200 h-16 shrink-0 flex items-center gap-3 px-3 md:px-6 relative z-10">
           <button
-            className="md:hidden text-gray-500 hover:text-gray-700"
+            className="md:hidden shrink-0 text-gray-500 hover:text-gray-700"
+            aria-label="Open navigation"
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="w-6 h-6" />
           </button>
-          
-          <div className="flex items-center space-x-4">
-            <h1 className="text-xl font-semibold text-gray-900">
-              {activeNavItem?.name || 'Knowledge Database'}
-            </h1>
-          </div>
 
-          <div className="flex items-center space-x-4">
+          <h1 className="flex-1 truncate text-lg sm:text-xl font-semibold text-gray-900">
+            {activeNavItem?.name || 'Knowledge Database'}
+          </h1>
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+            <ThemePicker compact />
+            <AgentWidget />
             <NotificationBell />
           </div>
         </header>
@@ -460,9 +464,6 @@ const Layout: React.FC = () => {
           </div>
         </main>
       </div>
-
-      {/* Agent Widget */}
-      <AgentWidget />
     </div>
   );
 };

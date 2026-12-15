@@ -19,6 +19,7 @@ from app.services.agent_tool_providers.common import (
     _tool_snapshot_context,
 )
 from app.services.config_values import bounded_int, safe_float
+from app.services.persona_service import persona_service
 
 
 def _document_excerpts(documents: list[Any], *, per_doc_chars: int = 4000) -> str:
@@ -1071,6 +1072,9 @@ cannot say why their number differs."""
                     synthesis_content.encode("utf-8")
                 ).hexdigest()
                 doc = Document(
+                    owner_persona_id=await persona_service.owner_id_for_user(
+                        ctx.db, job.user_id
+                    ),
                     title=str(title).strip(),
                     content=synthesis_content,
                     content_hash=content_hash,

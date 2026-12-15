@@ -43,7 +43,7 @@ import {
   Workflow,
 } from 'lucide-react';
 import MermaidDiagram from '../common/MermaidDiagram';
-import ReactMarkdown from 'react-markdown';
+import ChatMarkdown from '../chat/ChatMarkdown';
 import toast from 'react-hot-toast';
 import { useAgentWebSocket, AgentMessage, AgentToolCall, StreamingState, ConnectionStatus } from './useAgentWebSocket';
 import AnswerSources from './AnswerSources';
@@ -62,18 +62,14 @@ const AgentToggleButton: React.FC<AgentToggleButtonProps> = ({ isOpen, onClick }
   return (
     <button
       onClick={onClick}
-      className={`fixed bottom-6 right-6 w-14 h-14 rounded-full shadow-lg flex items-center justify-center transition-all duration-300 z-50 ${
-        isOpen
-          ? 'bg-gray-600 hover:bg-gray-700'
-          : 'bg-primary-600 hover:bg-primary-700'
-      }`}
+      type="button"
+      aria-label={isOpen ? 'Close agent' : 'Open document assistant'}
+      aria-expanded={isOpen}
+      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary-600 px-2 text-sm font-medium text-white hover:bg-primary-700 xl:px-3"
       title={isOpen ? 'Close agent' : 'Open document assistant'}
     >
-      {isOpen ? (
-        <X className="w-6 h-6 text-white" />
-      ) : (
-        <Bot className="w-6 h-6 text-white" />
-      )}
+      {isOpen ? <X className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
+      <span className="hidden xl:inline">{isOpen ? 'Close' : 'Assistant'}</span>
     </button>
   );
 };
@@ -820,7 +816,7 @@ const AgentMessageComponent: React.FC<AgentMessageComponentProps> = ({ message }
           <p className="text-sm whitespace-pre-wrap">{message.content}</p>
         ) : (
           <div className="text-sm prose prose-sm max-w-none">
-            <ReactMarkdown>{message.content}</ReactMarkdown>
+            <ChatMarkdown toolCalls={message.tool_calls}>{message.content}</ChatMarkdown>
           </div>
         )}
 
@@ -1485,25 +1481,13 @@ const AgentChatWindow: React.FC<AgentChatWindowProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
   };
 
-  if (isMinimized) {
-    return (
-      <div
-        className="fixed bottom-24 right-6 bg-white rounded-lg shadow-lg px-4 py-2 cursor-pointer hover:bg-gray-50 z-40"
-        onClick={onMinimize}
-      >
-        <div className="flex items-center space-x-2">
-          <Bot className="w-4 h-4 text-primary-600" />
-          <span className="text-sm font-medium">Document Assistant</span>
-        </div>
-      </div>
-    );
-  }
+  if (isMinimized) return null;
 
   const handleSelectConversation = async (id: string) => {
     await loadConversation(id);
@@ -1534,27 +1518,27 @@ const AgentChatWindow: React.FC<AgentChatWindowProps> = ({
 
   return (
     <div
-      className={`fixed bottom-24 right-6 bg-white rounded-lg shadow-2xl flex flex-col z-40 border ${isResizing ? 'select-none' : ''}`}
+      className={`fixed top-[4.5rem] right-3 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.25rem)] bg-surface rounded-lg shadow-level-3 flex flex-col z-40 border ${isResizing ? 'select-none' : ''}`}
       style={{ width: size.width, height: size.height }}
     >
       {/* Resize handles */}
-      {/* Top edge */}
+      {/* Bottom edge */}
       <div
-        className="absolute top-0 left-4 right-4 h-1.5 cursor-n-resize hover:bg-primary-300/50 z-50"
-        onMouseDown={(e) => handleResizeStart(e, 'n')}
+        className="absolute bottom-0 left-4 right-4 h-1.5 cursor-s-resize hover:bg-primary-300/50 z-50"
+        onMouseDown={(e) => handleResizeStart(e, 's')}
       />
       {/* Left edge */}
       <div
         className="absolute left-0 top-4 bottom-4 w-1.5 cursor-w-resize hover:bg-primary-300/50 z-50"
         onMouseDown={(e) => handleResizeStart(e, 'w')}
       />
-      {/* Top-left corner with grip indicator */}
+      {/* Bottom-left corner with grip indicator */}
       <div
-        className="absolute top-0 left-0 w-6 h-6 cursor-nw-resize z-50 flex items-center justify-center group"
-        onMouseDown={(e) => handleResizeStart(e, 'nw')}
+        className="absolute bottom-0 left-0 w-4 h-4 cursor-sw-resize z-50 flex items-center justify-center group"
+        onMouseDown={(e) => handleResizeStart(e, 'sw')}
       >
-        <div className="w-4 h-4 rounded-tl-lg bg-gray-200 group-hover:bg-primary-300 flex items-center justify-center transition-colors">
-          <GripVertical className="w-3 h-3 text-gray-400 group-hover:text-primary-600 -rotate-45" />
+        <div className="w-4 h-4 rounded-bl-lg bg-gray-200 group-hover:bg-primary-300 flex items-center justify-center transition-colors">
+          <GripVertical className="w-3 h-3 text-gray-400 group-hover:text-primary-600 rotate-45" />
         </div>
       </div>
 
@@ -1567,7 +1551,7 @@ const AgentChatWindow: React.FC<AgentChatWindowProps> = ({
               {currentAgent?.displayName || 'Document Assistant'}
             </span>
             {/* Agent indicator with memory info */}
-            <div className="flex items-center space-x-2 text-xs text-primary-200">
+            <div className="flex items-center space-x-2 text-xs text-white">
               {currentAgent && (
                 <span
                   className="flex items-center space-x-1"
@@ -1744,12 +1728,14 @@ const AgentChatWindow: React.FC<AgentChatWindowProps> = ({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            aria-label="Ask the document assistant"
             placeholder="Ask about documents..."
             disabled={isLoading || pendingUpload || pendingDelete !== null || pendingTemplateUpload}
-            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500 disabled:bg-gray-100"
+            className="min-w-0 flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500 disabled:bg-gray-100"
           />
           <button
             onClick={handleSend}
+            aria-label="Send to assistant"
             disabled={isLoading || !input.trim() || pendingUpload || pendingDelete !== null || pendingTemplateUpload}
             className="px-3 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -1778,22 +1764,22 @@ const AgentWidget: React.FC<AgentWidgetProps> = ({ defaultOpen = false }) => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key === 'A') {
         e.preventDefault();
-        setIsOpen(prev => !prev);
+        setIsOpen(prev => !prev || isMinimized);
         setIsMinimized(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isMinimized]);
 
   return (
     <>
       {/* Toggle button - always visible */}
       <AgentToggleButton
-        isOpen={isOpen}
+        isOpen={isOpen && !isMinimized}
         onClick={() => {
-          setIsOpen(!isOpen);
+          setIsOpen(!isOpen || isMinimized);
           setIsMinimized(false);
         }}
       />

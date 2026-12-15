@@ -3,6 +3,7 @@ import type {
   QueryClient,
   SetActiveTab,
 } from '../propTypes';
+import NumberInput from '../../common/NumberInput';
 import Button from '../../../components/common/Button';
 import type {
   User,
@@ -96,6 +97,9 @@ export const SwarmProfilesTab: React.FC<SwarmProfilesTabProps> = ({
   updateCodingSwarmProfileMutation,
   userLabelById,
 }) => {
+  const commandsText = (codingSwarmProfileDraft.default_commands || []).join('\n');
+  const pathsText = (codingSwarmProfileDraft.default_file_paths || []).join('\n');
+  const paths = parseSafeRelativeFilePaths(pathsText, 16);
   const codeSourceById = useMemo(
     () =>
       Object.fromEntries(
@@ -454,8 +458,7 @@ export const SwarmProfilesTab: React.FC<SwarmProfilesTabProps> = ({
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={4}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
@@ -480,16 +483,26 @@ export const SwarmProfilesTab: React.FC<SwarmProfilesTabProps> = ({
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono"
               rows={3}
               placeholder="Default commands, one per line"
-              value={Array.isArray(codingSwarmProfileDraft.default_commands) ? codingSwarmProfileDraft.default_commands.join('\n') : ''}
-              onChange={(e) => setCodingSwarmProfileDraft((prev) => ({ ...prev, default_commands: parseQuickStartCommands(e.target.value, 8) }))}
+              value={commandsText}
+              onChange={(e) => {
+                const lines = e.target.value.split('\n');
+                setCodingSwarmProfileDraft(prev => ({ ...prev, default_commands: lines }));
+              }}
             />
             <textarea
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono"
               rows={3}
               placeholder="Default file paths, one per line"
-              value={Array.isArray(codingSwarmProfileDraft.default_file_paths) ? codingSwarmProfileDraft.default_file_paths.join('\n') : ''}
-              onChange={(e) => setCodingSwarmProfileDraft((prev) => ({ ...prev, default_file_paths: parseSafeRelativeFilePaths(e.target.value, 16).items }))}
+              value={pathsText}
+              aria-invalid={paths.droppedUnsafe > 0}
+              onChange={(e) => {
+                const lines = e.target.value.split('\n');
+                setCodingSwarmProfileDraft(prev => ({ ...prev, default_file_paths: lines }));
+              }}
             />
+            {paths.droppedUnsafe > 0 && (
+              <p className="text-sm text-red-700">Use paths inside the repository, relative to its root.</p>
+            )}
             <div className="flex items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-sm text-gray-700">
                 <input
@@ -557,6 +570,7 @@ export const SwarmProfilesTab: React.FC<SwarmProfilesTabProps> = ({
                 variant="primary"
                 disabled={
                   (!codingSwarmProfileDraft.title || !String(codingSwarmProfileDraft.source_id || '').trim()) ||
+                  paths.droppedUnsafe > 0 ||
                   createCodingSwarmProfileMutation.isLoading ||
                   updateCodingSwarmProfileMutation.isLoading
                 }
@@ -567,8 +581,8 @@ export const SwarmProfilesTab: React.FC<SwarmProfilesTabProps> = ({
                     preset_key: String(codingSwarmProfileDraft.preset_key || 'bug_triage_swarm').trim(),
                     description: String(codingSwarmProfileDraft.description || '').trim() || undefined,
                     scope_default: String(codingSwarmProfileDraft.scope_default || 'auto').trim() || 'auto',
-                    default_commands: Array.isArray(codingSwarmProfileDraft.default_commands) ? codingSwarmProfileDraft.default_commands : [],
-                    default_file_paths: Array.isArray(codingSwarmProfileDraft.default_file_paths) ? codingSwarmProfileDraft.default_file_paths : [],
+                    default_commands: parseQuickStartCommands(commandsText, 8),
+                    default_file_paths: paths.items,
                     max_agents: Math.max(1, Math.min(Number(codingSwarmProfileDraft.max_agents || 4), 4)),
                     safe_command_policy: String(codingSwarmProfileDraft.safe_command_policy || 'standard').trim() || 'standard',
                     saved_search_query: String(codingSwarmProfileDraft.saved_search_query || '').trim() || undefined,

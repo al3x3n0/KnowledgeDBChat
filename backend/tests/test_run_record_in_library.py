@@ -78,6 +78,9 @@ class _FakeDb:
     def add(self, obj):
         self.added.append(obj)
 
+    async def get(self, model, key):
+        return None
+
     async def commit(self):
         pass
 

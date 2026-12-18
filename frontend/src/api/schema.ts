@@ -461,13 +461,13 @@ export interface paths {
         };
         /**
          * Get Llm Routing Settings
-         * @description Get the deployment fallback and per-tier routing settings.
+         * @description Get tier routing settings (runtime feature strings).
          */
         get: operations["get_llm_routing_settings_api_v1_admin_llm_routing_get"];
         put?: never;
         /**
          * Set Llm Routing Settings
-         * @description Set the deployment fallback and per-tier routing settings.
+         * @description Set tier routing settings (runtime feature strings).
          */
         post: operations["set_llm_routing_settings_api_v1_admin_llm_routing_post"];
         delete?: never;

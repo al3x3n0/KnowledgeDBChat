@@ -50632,7 +50632,7 @@
     },
     "/api/v1/admin/llm/routing": {
       "get": {
-        "description": "Get the deployment fallback and per-tier routing settings.",
+        "description": "Get tier routing settings (runtime feature strings).",
         "operationId": "get_llm_routing_settings_api_v1_admin_llm_routing_get",
         "parameters": [
           {
@@ -50683,7 +50683,7 @@
         ]
       },
       "post": {
-        "description": "Set the deployment fallback and per-tier routing settings.",
+        "description": "Set tier routing settings (runtime feature strings).",
         "operationId": "set_llm_routing_settings_api_v1_admin_llm_routing_post",
         "parameters": [
           {

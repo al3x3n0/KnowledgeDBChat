@@ -19,17 +19,26 @@ import httpx
 from jinja2 import BaseLoader, TemplateSyntaxError, sandbox
 from jsonpath_ng import parse as jsonpath_parse
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_core.plugin_specs import NAME_PREFIX
 from app.core.config import settings
 from app.models.user import User
 from app.models.workflow import UserTool, Workflow
+from app.services.confidential_data import Classification, EgressBlocked, require_public
+from app.services.config_values import parse_uuid
+from app.services.internet_rewrite import prepare_public_request
+from app.services.internet_tools import check_container_request
 from app.services.llm_service import LLMService, load_user_llm_settings
 
 
 class ToolExecutionError(Exception):
     """Raised when tool execution fails."""
+
+
+class ToolEgressBlocked(EgressBlocked, ToolExecutionError):
+    """An internet request refused by the confidentiality check."""
 
 
 class CustomToolService:
@@ -86,17 +95,19 @@ class CustomToolService:
                     )
 
                 if decision.require_approval:
+                    effective = await self.prepare_pending_request(tool, inputs)
                     audit = ToolExecutionAudit(
                         user_id=user.id,
                         agent_definition_id=None,
                         conversation_id=None,
                         tool_name=tool_policy_name,
-                        tool_input=inputs,
+                        tool_input=effective,
                         policy_decision={
                             "allowed": bool(decision.allowed),
                             "require_approval": bool(decision.require_approval),
                             "denied_reason": decision.denied_reason,
                             "matched_policies": decision.matched_policies,
+                            "egress_rewritten": effective is not inputs,
                         },
                         status="requires_approval",
                         approval_required=True,
@@ -169,6 +180,8 @@ class CustomToolService:
 
         except ToolExecutionError:
             raise
+        except EgressBlocked as exc:
+            raise ToolEgressBlocked(exc.verdict) from exc
         except Exception as e:
             execution_time_ms = int((time.time() - start_time) * 1000)
             logger.error(f"Tool '{tool.name}' execution failed: {e}")
@@ -224,29 +237,89 @@ class CustomToolService:
 
         return self._SINGLE_BRACE.sub(_fill, rendered)
 
-    async def _execute_webhook(
+    @staticmethod
+    async def find_by_name(
+        db: AsyncSession, user_id: UUID, name: str
+    ) -> Optional[UserTool]:
+        result = await db.execute(
+            select(UserTool).where(
+                UserTool.user_id == user_id,
+                func.lower(UserTool.name) == func.lower(name),
+            )
+        )
+        return result.scalar_one_or_none()
+
+    @classmethod
+    async def prepare_proposal(
+        cls, db: AsyncSession, user_id: UUID, name: str, args: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """Resolve dynamic calls before preview or approval, scoped to their owner.
+
+        Return None for an unavailable tool. Static calls already passed the
+        catalog check. A refusal raises the same exception as execution.
+        """
+        inputs = args
+        if name.startswith("user_tool:"):
+            tool_id = parse_uuid(name.removeprefix("user_tool:"))
+            tool = await db.get(UserTool, tool_id) if tool_id else None
+            if not tool or tool.user_id != user_id:
+                return None
+        elif name == "run_custom_tool":
+            tool = await cls.find_by_name(db, user_id, str(args.get("tool_name") or ""))
+            inputs = args.get("inputs", {})
+        elif name.startswith(NAME_PREFIX):
+            from app.services import plugin_registry
+
+            tool = await plugin_registry.resolve_tool(db, user_id, name)
+        else:
+            return args
+        if not tool or not tool.is_enabled:
+            return None
+        if not isinstance(inputs, dict):
+            raise ToolExecutionError("Invalid custom tool inputs")
+        effective = await cls().prepare_pending_request(tool, inputs)
+        if effective is inputs:
+            return args
+        if name == "run_custom_tool":
+            return {**args, "inputs": effective}
+        return effective
+
+    async def prepare_pending_request(
+        self, tool: UserTool, inputs: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Keep the checked arguments in the approval queue.
+
+        Actual executors always check again, including after an approval.
+        """
+        if tool.tool_type == "webhook":
+            _, effective = await self._prepare_webhook(tool.config, inputs)
+            return effective
+        elif tool.tool_type == "external_agent":
+            proposal = {
+                key: inputs.get(key) for key in ("capability", "request_id", "payload")
+            }
+            if (tool.config or {}).get(
+                "provider_type", "generic_agent"
+            ) == "generic_agent":
+                safe = await prepare_public_request("external_agent", proposal)
+                if safe is not proposal:
+                    return {**inputs, "payload": safe["payload"]}
+            else:
+                await require_public("external_agent", proposal)
+        elif tool.tool_type == "docker_container":
+            await check_container_request(tool.config, inputs)
+        return inputs
+
+    def _render_webhook(
         self,
         config: Dict[str, Any],
         inputs: Dict[str, Any],
-        db: Optional[AsyncSession] = None,
     ) -> Dict[str, Any]:
-        """
-        Execute a webhook tool - make HTTP request to external API.
-
-        Config:
-            method: HTTP method (GET, POST, etc.)
-            url: URL template
-            headers: Headers dict
-            body_template: Request body template (Jinja2)
-            response_path: JSONPath to extract from response
-            timeout_seconds: Request timeout
-        """
+        """Render the exact HTTP request, including JSON escapes."""
         method = config.get("method", "POST")
         url_template = config.get("url", "")
         headers = config.get("headers", {})
         body_template = config.get("body_template")
-        response_path = config.get("response_path")
-        timeout = config.get("timeout_seconds", 30)
 
         # Render URL
         url = self._render_template(url_template, inputs)
@@ -256,10 +329,73 @@ class CustomToolService:
         for key, value in headers.items():
             rendered_headers[key] = self._render_template(value, inputs)
 
-        # Render body
-        body = None
-        if body_template:
+        request = {"method": method, "url": url, "headers": rendered_headers}
+        if method not in ("GET", "DELETE") and body_template:
             body = self._render_template(body_template, inputs)
+            try:
+                request["json"] = json.loads(body)
+            except json.JSONDecodeError:
+                request["content"] = body
+        return request
+
+    async def _prepare_webhook(
+        self, config: Dict[str, Any], inputs: Dict[str, Any]
+    ) -> tuple[Dict[str, Any], Dict[str, Any]]:
+        request = self._render_webhook(config, inputs)
+        try:
+            if "content" in request:
+                # Arbitrary request bodies may be code or a structured
+                # protocol. Only a direct plain-text message can be edited.
+                media_type = next(
+                    (
+                        value
+                        for key, value in request["headers"].items()
+                        if key.lower() == "content-type"
+                    ),
+                    "text/plain",
+                )
+                if media_type.partition(";")[
+                    0
+                ].strip().lower() != "text/plain" or request["content"] not in (
+                    inputs.get("text"),
+                    inputs.get("message"),
+                ):
+                    await require_public("webhook", request)
+                    return request, inputs
+            safe = await prepare_public_request("webhook", request)
+        except EgressBlocked as exc:
+            raise ToolEgressBlocked(exc.verdict) from exc
+        if safe is request:
+            return request, inputs
+
+        # The approval must reproduce the exact checked body. Only accept a
+        # change that binds to an individual input, without also changing a
+        # URL, a header, another field or the meaning of the template.
+        effective = inputs.copy()
+        before = request.get("json", request)
+        after = safe.get("json", safe)
+        for key, new in after.items():
+            old = before[key]
+            if new == old:
+                continue
+            names = [name for name, value in inputs.items() if value == old]
+            if len(names) != 1:
+                raise ToolEgressBlocked(Classification.UNKNOWN)
+            effective[names[0]] = new
+        if self._render_webhook(config, effective) != safe:
+            raise ToolEgressBlocked(Classification.UNKNOWN)
+        return safe, effective
+
+    async def _execute_webhook(
+        self,
+        config: Dict[str, Any],
+        inputs: Dict[str, Any],
+        db: Optional[AsyncSession] = None,
+    ) -> Dict[str, Any]:
+        """Execute a webhook after checking the rendered request and destination."""
+        request, _ = await self._prepare_webhook(config, inputs)
+        response_path = config.get("response_path")
+        timeout = config.get("timeout_seconds", 30)
 
         # The URL is written by whoever authored the tool -- an agent may --
         # and may be templated from the call's inputs. It went to the HTTP
@@ -270,7 +406,7 @@ class CustomToolService:
 
         guard = OutboundGuard(await self._webhook_private_hosts(db))
         try:
-            url = await asyncio.to_thread(guard.check, url)
+            request["url"] = await asyncio.to_thread(guard.check, request["url"])
         except ValueError as refused:
             raise ToolExecutionError(
                 f"This webhook's URL is not allowed: {refused}. A webhook tool "
@@ -281,22 +417,7 @@ class CustomToolService:
         # Make request
         async with guard.client(timeout=timeout) as client:
             try:
-                if method in ["GET", "DELETE"]:
-                    response = await client.request(
-                        method, url, headers=rendered_headers
-                    )
-                else:
-                    # Try to parse body as JSON, fall back to raw string
-                    try:
-                        json_body = json.loads(body) if body else None
-                        response = await client.request(
-                            method, url, headers=rendered_headers, json=json_body
-                        )
-                    except json.JSONDecodeError:
-                        response = await client.request(
-                            method, url, headers=rendered_headers, content=body
-                        )
-
+                response = await client.request(**request)
                 response.raise_for_status()
 
             except httpx.TimeoutException:

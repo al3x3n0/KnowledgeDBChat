@@ -8,6 +8,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.mcp.auth import MCPAuthContext
+from app.services.confidential_data import EgressBlocked
 from app.services.web_scraper_service import WebScraperService
 
 
@@ -86,7 +87,7 @@ class WebScrapeTool:
         if allow_private_networks:
             auth.require_scope("admin")
 
-        logger.info(f"MCP web_scrape: url={url}, user={auth.user.username}")
+        logger.info(f"MCP web_scrape: user={auth.user.username}")
 
         try:
             result = await self.scraper.scrape(
@@ -100,6 +101,8 @@ class WebScrapeTool:
                 max_content_chars=max_content_chars,
             )
             return result
+        except EgressBlocked:
+            raise
         except Exception as e:
             logger.error(f"MCP web_scrape error: {e}")
             return {"error": str(e)}

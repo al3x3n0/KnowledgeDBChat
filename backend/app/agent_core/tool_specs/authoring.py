@@ -161,6 +161,7 @@ SPECS: tuple[ToolSpec, ...] = (
             "required": ["project_id"],
         },
         effects="write",
+        network="egress",
         job_types=(),
     ),
     ToolSpec(

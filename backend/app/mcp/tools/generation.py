@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.mcp.auth import MCPAuthContext
 from app.models.presentation import PresentationJob
 from app.models.repo_report import RepoReportJob
+from app.services.confidential_data import EgressBlocked, require_public
 from app.services.config_values import bounded_int
 
 MAX_SLIDES = 30
@@ -227,10 +228,6 @@ class GenerationTool:
         """Create a repository report job."""
         auth.require_scope("write")
 
-        logger.info(
-            f"MCP create_repo_report: url={repo_url}, user={auth.user.username}"
-        )
-
         if output_format not in REPORT_FORMATS:
             return {
                 "error": f"Unknown output_format '{output_format}'. "
@@ -241,6 +238,7 @@ class GenerationTool:
             import re
             from uuid import uuid4
 
+            await require_public("create_repo_report", {"repo_url": repo_url})
             # Parse repo URL
             repo_name = ""
             repo_type = ""
@@ -308,6 +306,8 @@ class GenerationTool:
                 "message": "Repository report generation started. Use get_job_status to check progress.",
             }
 
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as e:
             logger.error(f"MCP create_repo_report error: {e}")
             return {"error": str(e)}

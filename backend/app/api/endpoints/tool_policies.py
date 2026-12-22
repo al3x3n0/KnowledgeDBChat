@@ -21,6 +21,7 @@ from app.schemas.tool_policy import (
     ToolPolicyResponse,
 )
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked
 from app.services.tool_registry import iter_builtin_tools
 
 router = APIRouter()
@@ -134,6 +135,15 @@ async def list_tool_registry(
     return {"tools": tools, "total": len(tools)}
 
 
+def _changed_args(original: dict, effective: dict) -> dict:
+    """Show only fields that were rewritten, omitting local context and credentials."""
+    return {
+        key: _changed_args(original[key], value) if isinstance(value, dict) else value
+        for key, value in effective.items()
+        if value != original.get(key)
+    }
+
+
 @router.post("/evaluate", response_model=ToolPolicyEvaluateResponse)
 async def evaluate_tool_policy_endpoint(
     payload: ToolPolicyEvaluateRequest,
@@ -159,10 +169,42 @@ async def evaluate_tool_policy_endpoint(
         agent_definition_id=payload.agent_definition_id,
         api_key_id=payload.api_key_id,
     )
+    # User tools have no static network metadata. Preview the same proposal
+    # that would enter the approval queue, without resolving or contacting it.
+    changed = None
+    if decision.allowed and payload.tool_args is not None:
+        from app.services.custom_tool_service import (
+            CustomToolService,
+            ToolExecutionError,
+        )
+
+        try:
+            effective = await CustomToolService.prepare_proposal(
+                db,
+                current_user.id,
+                payload.tool_name.strip(),
+                decision.rewritten_args or payload.tool_args,
+            )
+            if effective is None:
+                raise HTTPException(status_code=404, detail="User tool not found")
+            changed = _changed_args(payload.tool_args, effective) or None
+        except EgressBlocked as exc:
+            return ToolPolicyEvaluateResponse(
+                tool_name=payload.tool_name,
+                allowed=False,
+                require_approval=False,
+                denied_reason=str(exc),
+                matched_policies=decision.matched_policies,
+            )
+        except ToolExecutionError as exc:
+            raise HTTPException(
+                status_code=422, detail="Invalid tool template"
+            ) from exc
     return ToolPolicyEvaluateResponse(
         tool_name=payload.tool_name,
         allowed=bool(decision.allowed),
         require_approval=bool(decision.require_approval),
+        rewritten_args=changed,
         denied_reason=decision.denied_reason,
         matched_policies=decision.matched_policies,
     )

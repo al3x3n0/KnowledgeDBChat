@@ -95,7 +95,7 @@ def _profile_to_quick_start_request(
             )
         ),
         max_documents=int(profile.max_documents or 10),
-        max_papers=int(profile.max_papers or 8),
+        max_papers=profile.max_papers if profile.max_papers is not None else 8,
         confidence_threshold=float(
             effective_policy.get(
                 "confidence_threshold", profile.confidence_threshold or 0.7

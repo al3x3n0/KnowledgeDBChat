@@ -29,6 +29,7 @@ from sqlalchemy import select
 
 from app.agent_core.plugin_specs import NAME_PREFIX
 from app.services.agent_tool_providers.base import AgentToolExecutionContext
+from app.services.confidential_data import EgressBlocked
 
 
 class PluginToolProvider:
@@ -97,6 +98,8 @@ class PluginToolProvider:
             return await CustomToolService().execute_tool(
                 tool=contributed, inputs=inputs, user=user, db=context.db
             )
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except ToolExecutionError as exc:
             # An approval gate raises through here, and its message carries the
             # approval id the caller needs. Passing the text through unchanged

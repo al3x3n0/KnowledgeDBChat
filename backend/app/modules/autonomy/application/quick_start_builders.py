@@ -73,7 +73,7 @@ def build_domain_research_config(
         if str(query).strip()
     ]
     if not monitor_queries:
-        monitor_queries = [f"{domain} {objective}".strip()[:240]]
+        monitor_queries = [domain]
     benchmark_queries = [
         str(query).strip()
         for query in (request.benchmark_queries or [])
@@ -162,7 +162,7 @@ def build_domain_research_config(
         "follow_up_type": "deep_dive_chain",
         "prefer_sources": prefer_sources,
         "max_documents": int(request.max_documents or 10),
-        "max_papers": int(request.max_papers or 8),
+        "max_papers": request.max_papers if request.max_papers is not None else 8,
         "confidence_threshold": confidence_threshold,
         "search_query": f"{domain} {objective}".strip()[:500],
         "quick_start": {

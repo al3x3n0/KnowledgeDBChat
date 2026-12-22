@@ -98,8 +98,14 @@ def test_partial_validation_allows_omitted_required_arguments_and_rejects_typos(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,allowed", [("baseline", True), ("internal only", False)]
+)
 async def test_journal_scope_guard_and_provider_receive_the_effective_arguments(
     monkeypatch,
+    public_egress,
+    query,
+    allowed,
 ):
     from app.services.agent_execution_journal_service import (
         agent_execution_journal_service,
@@ -135,19 +141,23 @@ async def test_journal_scope_guard_and_provider_receive_the_effective_arguments(
     action = {"tool": "search_web", "params": {}}
     result = await AgentActionService().act(
         executor,
-        job({"search_web": {"query": "baseline"}}),
+        job({"search_web": {"query": query}}),
         action,
         {},
         None,
     )
-    assert result["success"] is True
+    assert result["success"] is allowed
     assert action["_idempotency_key"] == "journal-key"
     assert action["params"] == {}
-    assert seen == {
-        "journal": {"query": "baseline"},
-        "scope": {"query": "baseline"},
-        "provider": {"query": "baseline"},
-    }
+    assert seen["journal"] == seen["scope"] == {"query": query}
+    if allowed:
+        public_egress.assert_awaited_once()
+        assert query in public_egress.await_args.args[0]
+        assert seen["provider"] == {"query": query}
+    else:
+        public_egress.assert_not_awaited()
+        assert result["error_code"] == "egress_blocked"
+        assert "provider" not in seen
 
 
 @pytest.mark.asyncio
@@ -177,6 +187,57 @@ async def test_harness_approval_sees_the_effective_call_before_execution():
         executor._evaluate_approval_checkpoint.call_args.args[2]["params"]["query"]
         == "baseline"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verified", [True, False])
+async def test_approval_checkpoint_signs_the_rewritten_search(public_egress, verified):
+    public_egress.side_effect = [
+        '{"classification":"confidential"}',
+        '{"texts":["cache benchmarks"]}',
+        '{"classification":"public"}'
+        if verified
+        else '{"classification":"confidential"}',
+    ]
+    executor = AutonomousAgentExecutor()
+    current = job({"search_web": {"query": "Marigold cache targets"}})
+    current.tool_calls_used = 0
+    current.iteration = 1
+    current.config.update(
+        approval_checkpoints_enabled=True, approval_checkpoint_tools=["search_web"]
+    )
+    executor._get_counterfactual_config = lambda current: {"enabled": False}
+    executor._build_selection_explainability = lambda **kwargs: {}
+    executor._save_checkpoint = AsyncMock()
+    executor._persist_runtime_execution_strategy = Mock()
+    executor.action_service.act = AsyncMock()
+    adapter = _AutonomousRuntimeAdapter(
+        executor=executor,
+        job=current,
+        agent_def=None,
+        user_settings=None,
+        state={"actions_taken": [], "findings": [], "artifacts": []},
+        db=AsyncMock(),
+        start_time=datetime.utcnow(),
+        max_runtime=timedelta(minutes=1),
+        progress_callback=None,
+    )
+    adapter.externally_driven = True
+    decision = {"action": {"tool": "search_web", "params": {}}}
+    result = await adapter.act_phase(decision)
+    executor.action_service.act.assert_not_awaited()
+    if not verified:
+        assert result["action_result"]["error_code"] == "egress_blocked"
+        assert adapter.state["approval_checkpoint_seen"] == []
+        assert adapter.state["approval_checkpoint_pending"] is None
+        return
+    checkpoint = result["terminal_result"]["checkpoint"]
+    assert checkpoint["egress_rewritten"]
+    assert checkpoint["action"]["params"] == {"query": "cache benchmarks"}
+    assert checkpoint["action_signature"] == executor._action_signature(
+        decision["action"]
+    )
+    assert "Marigold" not in str(checkpoint)
 
 
 @pytest.mark.parametrize(

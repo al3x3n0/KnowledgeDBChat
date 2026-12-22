@@ -54,6 +54,7 @@ from app.schemas.document import (
     InstantArxivIngestResponse,
 )
 from app.services.auth_service import auth_service, ensure_admin, get_current_user
+from app.services.confidential_data import EgressBlocked
 from app.services.document_deletion import (
     DocumentDeletionError,
     can_delete_document,
@@ -61,6 +62,8 @@ from app.services.document_deletion import (
 )
 from app.services.document_folder_service import FolderError, document_folder_service
 from app.services.document_service import DocumentService
+from app.services.internet_rewrite import prepare_public_request
+from app.services.internet_tools import check_repository_source
 from app.services.storage_service import storage_service
 from app.services.text_processor import TextProcessor
 from app.services.transcription_service import TranscriptionService
@@ -938,6 +941,8 @@ async def ingest_url(
         if isinstance(result, dict) and result.get("error"):
             raise HTTPException(status_code=400, detail=result.get("error"))
         return IngestUrlResponse(**(result or {}))
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as e:
@@ -955,9 +960,10 @@ async def ingest_url_async(
         from app.core.cache import get_redis_client
         from app.tasks.url_ingestion_tasks import ingest_url as ingest_url_task
 
-        task_res = ingest_url_task.delay(
-            request.model_dump(exclude_none=True), str(current_user.id)
-        )
+        safe = await prepare_public_request("fetch_url", {"url": request.url})
+        job = request.model_dump(exclude_none=True)
+        job["url"] = safe["url"]
+        task_res = ingest_url_task.delay(job, str(current_user.id))
         job_id = task_res.id
         progress_key = f"url_ingest:{job_id}"
 
@@ -971,6 +977,8 @@ async def ingest_url_async(
             pass
 
         return IngestUrlJobResponse(job_id=job_id, progress_key=progress_key)
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Failed to schedule URL ingestion: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to schedule URL ingestion")
@@ -1813,6 +1821,8 @@ async def submit_git_repository(
         else:
             raise HTTPException(status_code=400, detail="Unsupported provider")
 
+        if request.auto_sync:
+            await check_repository_source(provider, config)
         auto_name = request.name or f"{provider.title()} repo ({current_user.username})"
         unique_suffix = uuid4().hex[:6]
         source_name = f"{auto_name.strip()} #{unique_suffix}"
@@ -1834,6 +1844,8 @@ async def submit_git_repository(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error creating git repository source: {e}")
         raise HTTPException(
@@ -1880,6 +1892,15 @@ async def submit_arxiv_request(
             },
         }
 
+        if request.auto_sync:
+            safe = await prepare_public_request(
+                "ingest_arxiv_papers",
+                request.model_dump(
+                    include={"search_queries", "paper_ids", "categories"}
+                ),
+            )
+            config["queries"] = safe.get("search_queries") or []
+            config["display"]["queries"] = config["queries"]
         base_name = request.name or "ArXiv search"
         source_name = f"{base_name.strip()} #{uuid4().hex[:6]}"
 
@@ -1899,6 +1920,8 @@ async def submit_arxiv_request(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error creating ArXiv source: {e}")
         raise HTTPException(
@@ -2032,6 +2055,8 @@ async def ingest_arxiv_instant(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except arxiv_instant_ingest.PaperNotIndexed as e:
         # Fetched and stored, but the index would not take it. The paper is
         # kept and a later call retries; for now the answer is "not yet".

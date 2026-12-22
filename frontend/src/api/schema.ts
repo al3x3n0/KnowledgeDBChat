@@ -28796,6 +28796,13 @@ export interface components {
             matched_policies?: Record<string, never>[] | null;
             /** Require Approval */
             require_approval: boolean;
+            /**
+             * Rewritten Args
+             * @description Changed tool arguments only, after a verified public rewrite.
+             */
+            rewritten_args?: {
+                [key: string]: unknown;
+            } | null;
             /** Tool Name */
             tool_name: string;
         };

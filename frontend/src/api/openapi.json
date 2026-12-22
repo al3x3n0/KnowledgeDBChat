@@ -45628,6 +45628,19 @@
             "title": "Require Approval",
             "type": "boolean"
           },
+          "rewritten_args": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changed tool arguments only, after a verified public rewrite.",
+            "title": "Rewritten Args"
+          },
           "tool_name": {
             "title": "Tool Name",
             "type": "string"

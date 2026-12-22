@@ -86,7 +86,7 @@ def rebinding_dns(monkeypatch):
 
 
 async def test_a_name_that_rebinds_to_loopback_is_never_requested(
-    local_server, rebinding_dns
+    local_server, rebinding_dns, public_egress
 ):
     port, hits = local_server
     service = WebScraperService(enforce_network_safety=True)

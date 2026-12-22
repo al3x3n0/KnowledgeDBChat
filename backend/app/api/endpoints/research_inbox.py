@@ -35,7 +35,9 @@ from app.schemas.research_inbox import (
     ResearchInboxStatsResponse,
 )
 from app.services import research_rejection_reasons as rejection_reasons
+from app.services.arxiv_search_service import fetch_arxiv_page
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked
 from app.services.research_inbox_follow_up_service import (
     _resolve_follow_up_opportunity_origin,
 )
@@ -118,25 +120,6 @@ def _extract_repo_urls(text: str) -> list[dict]:
         out.append({"provider": "gitlab", "repo": repo_id, "url": url})
 
     return out[:20]
-
-
-def _arxiv_page_url(url: str) -> Optional[str]:
-    """The https address of a stored arXiv URL, or None if it is not one.
-
-    arXiv's API gives entry ids as `http://arxiv.org/abs/...`, so both schemes
-    are accepted and the fetch is made over https.
-    """
-    from urllib.parse import urlparse, urlunparse
-
-    parsed = urlparse(str(url or "").strip())
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in {"http", "https"}:
-        return None
-    if parsed.username or parsed.password or parsed.port not in (None, 80, 443):
-        return None
-    if host != "arxiv.org" and not host.endswith(".arxiv.org"):
-        return None
-    return urlunparse(("https", host, parsed.path, "", parsed.query, ""))
 
 
 @router.get("", response_model=ResearchInboxListResponse)
@@ -673,19 +656,10 @@ async def extract_repos_for_inbox_item(
     # If none found, try fetching the arXiv abs page (best-effort).
     if not repos:
         try:
-            import httpx
-
             entry_url = str(meta.get("entry_url") or item.url or "").strip()
-            # The URL is stored data. This is the arXiv page of an arXiv item,
-            # so that is the only place it may point.
-            entry_url = _arxiv_page_url(entry_url)
-            if entry_url:
-                async with httpx.AsyncClient(
-                    timeout=20.0, headers={"User-Agent": "KnowledgeDBChat-RepoScout"}
-                ) as client:
-                    resp = await client.get(entry_url)
-                    if resp.status_code == 200:
-                        repos = _extract_repo_urls(resp.text)
+            repos = _extract_repo_urls(await fetch_arxiv_page(entry_url))
+        except EgressBlocked as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except Exception:
             repos = repos or []
 

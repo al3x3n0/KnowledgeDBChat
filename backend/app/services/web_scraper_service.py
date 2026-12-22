@@ -18,6 +18,9 @@ import httpx
 from bs4 import BeautifulSoup
 from loguru import logger
 
+from app.services.confidential_data import EgressBlocked, internet_call_scope
+from app.services.internet_rewrite import prepare_public_request
+
 
 def host_is_allowlisted(host: str, allowed: List[str]) -> bool:
     """Whether `host` is one of `allowed` or a subdomain of one."""
@@ -185,7 +188,7 @@ class WebScraperService:
                 )
             self._client = httpx.AsyncClient(
                 timeout=timeout_s,
-                follow_redirects=True,
+                follow_redirects=False,
                 headers=headers,
                 transport=transport,
             )
@@ -205,6 +208,7 @@ class WebScraperService:
             await self._client.aclose()
         self._client = None
 
+    @internet_call_scope()
     async def scrape(
         self,
         url: str,
@@ -238,18 +242,14 @@ class WebScraperService:
             raise ValueError("max_bytes must be between 1024 and 25000000")
 
         normalized_url = self._normalize_url(url)
+        request_headers = dict(headers or {})
+        normalized_url = await self._prepare_url(normalized_url, request_headers)
         if self._enforce_network_safety:
             self._validate_safe_url(
                 normalized_url, allow_private_networks=allow_private_networks
             )
 
         root_netloc = urlparse(normalized_url).netloc.lower()
-        request_headers = {
-            "User-Agent": self.DEFAULT_USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
-        }
-        if headers:
-            request_headers.update(headers)
 
         pages: List[Dict[str, Any]] = []
         errors: List[Dict[str, str]] = []
@@ -278,6 +278,9 @@ class WebScraperService:
                     headers=request_headers,
                 )
                 pages.append(page)
+            except EgressBlocked:
+                # Do not log or return a refused URL, including redirect targets.
+                raise
             except Exception as e:
                 logger.warning(f"Web scrape failed for {current_url}: {e}")
                 errors.append({"url": current_url, "error": str(e)})
@@ -300,11 +303,8 @@ class WebScraperService:
                     continue
                 try:
                     normalized_link = self._normalize_url(link)
-                    if self._enforce_network_safety:
-                        self._validate_safe_url(
-                            normalized_link,
-                            allow_private_networks=allow_private_networks,
-                        )
+                    # Defer DNS to _fetch: classify each URL before resolving
+                    # it, and only inspect links we actually intend to follow.
                 except Exception:
                     continue
                 queue.append((normalized_link, depth + 1))
@@ -367,6 +367,14 @@ class WebScraperService:
             "links": links,
         }
 
+    @staticmethod
+    async def _prepare_url(url: str, headers: Dict[str, str]) -> str:
+        payload: Dict[str, Any] = {"url": url}
+        if headers:
+            payload["headers"] = headers
+        request = await prepare_public_request("fetch_url", payload)
+        return request["url"]
+
     async def _fetch(
         self,
         url: str,
@@ -378,7 +386,15 @@ class WebScraperService:
     ) -> Tuple[str, httpx.Response]:
         # Read by the connection's address check (_address_allowed).
         self._fetch_allows_private = bool(allow_private_networks)
-        client = await self._get_client(timeout_s=timeout_s, headers=headers)
+        # Only defaults belong to a reused client. User headers are scoped to
+        # the request that was classified, including every redirect target.
+        client = await self._get_client(
+            timeout_s=timeout_s,
+            headers={
+                "User-Agent": self.DEFAULT_USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
+            },
+        )
         # Redirects are followed here, one hop at a time, so each address is
         # checked *before* it is requested. Letting the client follow them
         # and checking the final URL afterwards withheld the content of a
@@ -386,12 +402,13 @@ class WebScraperService:
         # for a metadata endpoint or an internal service, is the harm.
         current = url
         for _hop in range(self.MAX_REDIRECTS + 1):
+            current = await self._prepare_url(current, headers)
             if self._enforce_network_safety:
                 self._validate_safe_url(
                     current, allow_private_networks=allow_private_networks
                 )
             async with client.stream(
-                "GET", current, follow_redirects=False
+                "GET", current, headers=headers, follow_redirects=False
             ) as response:
                 location = response.headers.get("location")
                 if response.status_code in (301, 302, 303, 307, 308) and location:

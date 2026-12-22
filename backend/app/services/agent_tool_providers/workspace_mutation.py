@@ -1849,6 +1849,7 @@ def build_autonomous_workspace_mutation_provider(executor: Any) -> FunctionToolP
 
         from app.models.user import User
         from app.models.workflow import UserTool
+        from app.services.confidential_data import EgressBlocked
         from app.services.custom_tool_service import CustomToolService
 
         owner_id = _tool_owner(ctx)
@@ -1886,6 +1887,8 @@ def build_autonomous_workspace_mutation_provider(executor: Any) -> FunctionToolP
                 db=ctx.db,
                 workdir=await _sandbox_workdir(ctx),
             )
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as exc:
             return {"error": f"Custom tool {tool_name!r} failed: {str(exc)[:300]}"}
 

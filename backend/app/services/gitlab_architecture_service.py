@@ -10,6 +10,11 @@ from typing import Any, Dict, List, Optional
 import httpx
 from loguru import logger
 
+from app.services.confidential_data import (
+    EgressBlocked,
+    internet_call_scope,
+    require_public,
+)
 from app.services.llm_service import LLMService
 from app.services.mermaid_renderer import MermaidRenderError, get_mermaid_renderer
 from app.utils.per_loop import PerLoop, close_all
@@ -146,6 +151,12 @@ class GitLabArchitectureService:
             - components: Detected components/services
             - dependencies: Detected dependencies
         """
+        # Also reached through the general diagram tool. Only the project
+        # and branch come from the caller. Keep service credentials separate.
+        await require_public(
+            "generate_gitlab_architecture",
+            {"project_id": project_id, "branch": branch},
+        )
         client = await self._get_client(gitlab_url, token)
         base_url = gitlab_url.rstrip("/")
 
@@ -186,6 +197,7 @@ class GitLabArchitectureService:
             "dependencies": dependencies,
         }
 
+    @internet_call_scope()
     async def generate_architecture_diagram(
         self,
         gitlab_url: str,
@@ -228,12 +240,16 @@ class GitLabArchitectureService:
 
         try:
             png_bytes = await renderer.render_to_png(mermaid_code)
+        except EgressBlocked:
+            raise
         except MermaidRenderError as e:
             render_error = str(e)
             logger.warning(f"Failed to render PNG: {e}")
 
         try:
             svg_content = await renderer.render_to_svg(mermaid_code)
+        except EgressBlocked:
+            raise
         except MermaidRenderError as e:
             if not render_error:
                 render_error = str(e)

@@ -20,10 +20,12 @@ from app.services.connectors.arxiv_connector import (
     ArxivConnector,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("public_egress")]
 
 
 class _Response:
+    has_redirect_location = False
+
     def __init__(self, chunks):
         self._chunks = chunks
 

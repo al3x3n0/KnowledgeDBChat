@@ -16,6 +16,7 @@ import hashlib
 import json
 import random
 import re
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -171,6 +172,7 @@ from app.services.agent_tool_providers.workspace_read import (
 )
 from app.services.agent_tools import AGENT_TOOLS
 from app.services.arxiv_search_service import ArxivSearchService
+from app.services.confidential_data import INTERNET_TOOL_GUIDANCE, EgressBlocked
 from app.services.config_values import (
     bounded_int,
     clamped_float,
@@ -178,6 +180,8 @@ from app.services.config_values import (
     string_list,
 )
 from app.services.data_analysis_tools import DataAnalysisTools
+from app.services.internet_rewrite import preserve_approved_request
+from app.services.internet_tools import prepare_internet_tool
 from app.services.llm_service import LLMService, UserLLMSettings, load_user_llm_settings
 from app.services.project_profile_service import (
     build_project_profile,
@@ -890,6 +894,8 @@ class _AutonomousRuntimeAdapter:
             # including calls driven by an external harness.
             action = effective_action
             decision["action"] = action
+            seen = self.state.get("approval_checkpoint_seen")
+            seen_before = seen.copy() if isinstance(seen, list) else []
             checkpoint_gate = (
                 {"required": False}
                 if action.get("_pipeline_binding_error") or self._resuming_sandbox
@@ -897,12 +903,36 @@ class _AutonomousRuntimeAdapter:
                     self.job, self.state, action
                 )
             )
-            if bool(checkpoint_gate.get("required", False)):
+            reviewed = eff_params
+            if checkpoint_gate.get("required"):
+                # A checkpoint is persisted before dispatch. Show the actual
+                # public request here, and sign those same parameters.
+                try:
+                    reviewed = await prepare_internet_tool(
+                        str(action.get("tool") or "").strip(), eff_params
+                    )
+                except EgressBlocked as exc:
+                    # No approval took place. A later action must still pause.
+                    self.state["approval_checkpoint_seen"] = seen_before
+                    action_result = exc.tool_error()
+
+            if checkpoint_gate.get("required") and action_result is None:
                 checkpoint_payload = (
                     checkpoint_gate.get("checkpoint")
                     if isinstance(checkpoint_gate.get("checkpoint"), dict)
                     else {}
                 )
+                if reviewed is not eff_params:
+                    action = {**action, "params": reviewed}
+                    decision["action"] = action
+                    checkpoint_payload["action"] = {
+                        **checkpoint_payload.get("action", {}),
+                        "params": reviewed,
+                    }
+                    checkpoint_payload[
+                        "action_signature"
+                    ] = self.executor._action_signature(action)
+                    checkpoint_payload["egress_rewritten"] = True
                 checkpoint_payload["plan_step_id"] = active_step_id
                 checkpoint_payload["plan_step_index"] = int(plan_idx)
                 if isinstance(active_step, dict):
@@ -1021,14 +1051,18 @@ class _AutonomousRuntimeAdapter:
                 and not self.externally_driven
                 else {}
             )
-            action_result = await self.executor.action_service.act(
-                self.executor,
-                self.job,
-                action,
-                self.state,
-                self.db,
-                **defer_options,
-            )
+            if action_result is None:
+                async with (
+                    preserve_approved_request() if approved_override else nullcontext()
+                ):
+                    action_result = await self.executor.action_service.act(
+                        self.executor,
+                        self.job,
+                        action,
+                        self.state,
+                        self.db,
+                        **defer_options,
+                    )
             # A repeated identical failure is the signal that the tool's own
             # message is not going to fix anything -- one run called the
             # compiler with the same unsupported flag four times. Attach the
@@ -8216,6 +8250,7 @@ class AutonomousAgentExecutor:
     ) -> str:
         """Stable per-job system prompt; must stay byte-identical across iterations."""
         base_prompt = f"""You are an autonomous agent executing a background job.
+{INTERNET_TOOL_GUIDANCE}
 
 Job Type: {job.job_type}
 Job Name: {job.name}

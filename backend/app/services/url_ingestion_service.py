@@ -22,7 +22,9 @@ from starlette.datastructures import Headers
 from app.models.document import Document
 from app.models.user import User
 from app.services.auth_service import is_admin
+from app.services.confidential_data import EgressBlocked
 from app.services.document_service import DocumentService
+from app.services.internet_rewrite import prepare_public_request
 from app.services.persona_service import persona_service
 from app.services.web_scraper_service import WebScraperService
 
@@ -73,10 +75,14 @@ class UrlIngestionService:
 
         is_youtube = self._is_youtube_url(url)
         if mode == "youtube" or (mode == "auto" and is_youtube):
+            try:
+                request = await prepare_public_request("fetch_url", {"url": url})
+            except EgressBlocked as exc:
+                return exc.tool_error()
             return await self._ingest_youtube_url(
                 db=db,
                 user=user,
-                url=url,
+                url=request["url"],
                 title=title,
                 tags=tags,
                 youtube_audio_only=youtube_audio_only,
@@ -117,6 +123,8 @@ class UrlIngestionService:
                 max_content_chars=max_content_chars,
                 private_hosts=allowlisted_hosts,
             )
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except (TypeError, ValueError) as exc:
             # A refusal is an answer, not a crash.
             return {"error": str(exc)}

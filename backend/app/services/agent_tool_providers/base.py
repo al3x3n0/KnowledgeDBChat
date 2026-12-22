@@ -1,13 +1,23 @@
-"""The provider protocol, the function-table provider and the registry every
-tool surface dispatches through.
-
-Split out of ``agent_tool_dispatch``, which re-exports every name here.
-"""
+"""The shared tool dispatcher. Re-export provider types for existing callers."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, Iterable, Optional, Protocol
+from typing import Any, Dict, Iterable, Optional
+
+from app.services.agent_tool_providers.contracts import (
+    AgentToolExecutionContext,
+    AgentToolProvider,
+    FunctionToolProvider,
+)
+from app.services.confidential_data import EgressBlocked, internet_call_scope
+from app.services.internet_tools import prepare_internet_tool
+
+__all__ = [
+    "AgentToolExecutionContext",
+    "AgentToolProvider",
+    "AgentToolRegistry",
+    "FunctionToolProvider",
+]
 
 
 def _unimplemented_tool(tool_name: str) -> Dict[str, Any]:
@@ -32,100 +42,6 @@ def _unimplemented_tool(tool_name: str) -> Dict[str, Any]:
     }
 
 
-@dataclass(slots=True)
-class AgentToolExecutionContext:
-    """Execution context for app-side tool providers."""
-
-    mode: str
-    db: Any
-    service: Any
-    user_id: Any = None
-    job: Any = None
-    state: Optional[Dict[str, Any]] = None
-    idempotency_key: Optional[str] = None
-    extra: Dict[str, Any] = field(default_factory=dict)
-
-
-class AgentToolProvider(Protocol):
-    @property
-    def supported_tools(self) -> set[str]:
-        ...
-
-    def can_handle(self, tool_name: str, context: AgentToolExecutionContext) -> bool:
-        ...
-
-    async def execute(
-        self,
-        tool_name: str,
-        params: Dict[str, Any],
-        context: AgentToolExecutionContext,
-    ) -> Any:
-        ...
-
-
-class FunctionToolProvider:
-    """Simple provider backed by async callables."""
-
-    def __init__(
-        self,
-        *,
-        name: str,
-        handlers: Dict[
-            str, Callable[[Dict[str, Any], AgentToolExecutionContext], Awaitable[Any]]
-        ],
-        modes: Optional[Iterable[str]] = None,
-    ) -> None:
-        self.name = name
-        self._handlers = dict(handlers)
-        self._modes = set(modes or [])
-
-    @property
-    def supported_tools(self) -> set[str]:
-        return set(self._handlers.keys())
-
-    def can_handle(self, tool_name: str, context: AgentToolExecutionContext) -> bool:
-        if self._modes and context.mode not in self._modes:
-            return False
-        return tool_name in self._handlers
-
-    async def execute(
-        self,
-        tool_name: str,
-        params: Dict[str, Any],
-        context: AgentToolExecutionContext,
-    ) -> Any:
-        job_config = (
-            context.job.config
-            if isinstance(getattr(context.job, "config", None), dict)
-            else {}
-        )
-
-        def _tool_set(value: Any) -> set[str]:
-            if isinstance(value, list):
-                return {str(item).strip() for item in value if str(item).strip()}
-            if isinstance(value, str):
-                return {item.strip() for item in value.split(",") if item.strip()}
-            return set()
-
-        allowed_tools = _tool_set(
-            job_config.get("allowed_tools") or job_config.get("tool_allowlist")
-        )
-        blocked_tools = _tool_set(
-            job_config.get("blocked_tools") or job_config.get("tool_denylist")
-        )
-        if tool_name in blocked_tools or (
-            allowed_tools and tool_name not in allowed_tools
-        ):
-            return {
-                "success": False,
-                "error": (
-                    f"Tool '{tool_name}' is not permitted by this agent's "
-                    "enforced tool policy"
-                ),
-            }
-        return await self._handlers[tool_name](params, context)
-
-
 class AgentToolRegistry:
     """Resolves and executes tool providers."""
 
@@ -143,6 +59,7 @@ class AgentToolRegistry:
                 return provider
         return None
 
+    @internet_call_scope()
     async def try_execute(
         self,
         tool_name: str,
@@ -152,12 +69,24 @@ class AgentToolRegistry:
         provider = self.resolve(tool_name, context)
         if provider is None:
             return False, None
+        # Autonomous actions and nested tool calls need not pass through the
+        # chat policy engine. A refusal is handled, so no fallback can run it.
+        try:
+            effective = await prepare_internet_tool(tool_name, params)
+        except EgressBlocked as exc:
+            return True, exc.tool_error()
         await self._verify_instrument(provider, tool_name, context)
-        result = await self._execute_maybe_replicated(
-            provider, tool_name, params, context
-        )
-        result = self._check_measures_what_it_names(tool_name, params, result)
-        await self._record_evidence(tool_name, params, result, context)
+        try:
+            result = await self._execute_maybe_replicated(
+                provider, tool_name, effective, context
+            )
+        except EgressBlocked as exc:
+            # A handler may have derived new arguments from internal data.
+            return True, exc.tool_error()
+        if effective is not params and isinstance(result, dict):
+            result = {**result, "egress_rewritten": True}
+        result = self._check_measures_what_it_names(tool_name, effective, result)
+        await self._record_evidence(tool_name, effective, result, context)
         return True, result
 
     @staticmethod

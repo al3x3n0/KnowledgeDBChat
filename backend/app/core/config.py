@@ -6,7 +6,7 @@ import os
 from typing import List, Optional
 
 from loguru import logger
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The placeholder a development checkout runs with. Refused when DEBUG is off.
@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     # refused that said nothing about configuration. Failing on a missing
     # DEEPSEEK_API_KEY at least names what is missing.
     LLM_PROVIDER: str = "deepseek"
+    # Internet tool classification is pinned to a deployment endpoint. A
+    # user's choice of chat provider must never receive a candidate payload.
+    # Empty uses the deployment's native Ollama only when LLM_PROVIDER=ollama.
+    EGRESS_CLASSIFIER_BASE_URL: str = ""
+    EGRESS_CLASSIFIER_MODEL: str = ""
+    EGRESS_CLASSIFIER_API_KEY: Optional[str] = Field(None, repr=False, exclude=True)
+    EGRESS_CLASSIFIER_TIMEOUT_SECONDS: float = 20.0
+    EGRESS_CONFIDENTIAL_TERMS: str = Field("", repr=False, exclude=True)
     # Only used when LLM_PROVIDER is 'ollama'. Point it at an instance you run
     # yourself; nothing in the compose stacks serves this.
     OLLAMA_BASE_URL: str = "http://localhost:11434"

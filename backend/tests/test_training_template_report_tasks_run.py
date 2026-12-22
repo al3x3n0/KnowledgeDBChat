@@ -1454,12 +1454,27 @@ def test_fill_template_task_run_completes_a_job(
 
 
 @pytest.fixture
-def github(monkeypatch):
+def github(monkeypatch, public_egress):
     return FakeGitHub().install(monkeypatch)
 
 
 async def _run_report(job, user):
     await repo_report_tasks._generate_repo_report_async(str(job.id), str(user.id))
+
+
+async def test_repo_report_rechecks_queued_url_before_contacting_github(
+    db_session, test_user, task_sessions, redis_fake, github, public_egress
+):
+    job = await _repo_job(db_session, test_user, adhoc_token="service-credential")
+    public_egress.return_value = '{"classification":"confidential"}'
+
+    await _run_report(job, test_user)
+
+    row = await _reload(db_session, RepoReportJob, job.id)
+    assert row.status == "failed" and "confidential" in row.error
+    assert "acme" not in row.error and github.requests == []
+    public_egress.assert_awaited_once()
+    assert "service-credential" not in str(public_egress.await_args)
 
 
 async def test_repo_report_docx_carries_every_requested_section(

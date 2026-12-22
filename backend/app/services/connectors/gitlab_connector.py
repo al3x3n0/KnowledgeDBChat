@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional
 import httpx
 from loguru import logger
 
+from app.services.internet_tools import check_repository_source
+
 from .base_connector import BaseConnector
 from .repo_tree import RepoTreeMixin
 
@@ -57,6 +59,9 @@ class GitLabConnector(RepoTreeMixin, BaseConnector):
 
             if not self.base_url or not self.token:
                 raise ValueError("GitLab URL and token are required")
+
+            if config.get("requested_by_user_id") or config.get("requested_by"):
+                await check_repository_source("gitlab", config)
 
             # Initialize HTTP client
             self.client = httpx.AsyncClient(

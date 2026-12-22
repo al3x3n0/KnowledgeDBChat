@@ -266,7 +266,7 @@ def edges(monkeypatch):
 
 
 @pytest.fixture
-def web(monkeypatch):
+def web(monkeypatch, public_egress):
     rec = Web()
     real_client = httpx.AsyncClient
 

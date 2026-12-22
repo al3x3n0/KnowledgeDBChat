@@ -17,6 +17,8 @@ from app.schemas.agent import AgentToolCall
 from app.schemas.tool_audit import ToolApprovalRequest, ToolAuditResponse
 from app.services.agent_service import AgentService
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked
+from app.services.internet_rewrite import preserve_approved_request
 
 router = APIRouter()
 
@@ -198,6 +200,7 @@ async def reject_tool(
 
 
 @router.post("/tools/{audit_id}/run", response_model=ToolAuditResponse)
+@preserve_approved_request()
 async def run_tool(
     audit_id: UUID,
     current_user: User = Depends(get_current_user),
@@ -214,6 +217,9 @@ async def run_tool(
 
     if row.status in {"running", "completed"}:
         raise HTTPException(status_code=400, detail=f"Tool is already {row.status}")
+
+    if (row.policy_decision or {}).get("egress_blocked"):
+        raise HTTPException(status_code=403, detail="Submit a new public request")
 
     if row.approval_required:
         _recompute_approval_status(row)
@@ -281,6 +287,8 @@ async def run_tool(
         except Exception as exc:
             row.status = "failed"
             row.error = str(exc)
+            if isinstance(exc, EgressBlocked):
+                row.record_egress_denial(str(exc))
             await db.commit()
 
     elif tool_name.startswith("user_tool:"):
@@ -343,6 +351,8 @@ async def run_tool(
         except (ExternalSystemEvidenceLinkError, ToolExecutionError, ValueError) as exc:
             row.status = "failed"
             row.error = str(exc)
+            if isinstance(exc, EgressBlocked):
+                row.record_egress_denial(str(exc))
             await db.commit()
     else:
         tool_call = AgentToolCall(

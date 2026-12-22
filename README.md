@@ -311,6 +311,88 @@ AGENT_KB_PATCH_APPLY_ENABLED=false
 Never commit credentials. Store external-system credentials through the scoped
 secret APIs and reference secret IDs from tool configurations.
 
+#### Confidential data checks
+
+Internet tools require a **public** verdict before sending data. Public
+requests go through unchanged. For a sensitive search such as
+`Project Marigold cache latency targets`, the private model can propose
+`cache latency benchmarking methods`. The API or worker checks the complete
+revised request in a separate model call. Only the verified version can
+leave the deployment. If the rewrite fails, the original stays local.
+
+Local rules check for recognizable credentials, personal identifiers, private
+addresses, confidentiality labels and deployment-specific terms. The
+classifier sees the candidate request without chat history or tools. A
+confidential or explicitly uncertain verdict allows one rewrite attempt.
+The model receives only editable text for that attempt, with known private
+markers masked. Oversized or opaque requests, embedded credentials, invalid
+model responses and unverified replacements stop the call. Local knowledge
+searches remain available when the model is offline.
+
+Rewrites cover web and arXiv searches, including queries derived from
+documents, and search parameters in URLs (`q`, `query`, `search`,
+`search_query`, `keywords`). They also cover selected text fields in generic
+external-agent inputs and webhook messages that map directly to a tool input.
+The model cannot change the host, path, HTTP method, headers, IDs, tool
+selection or executable commands. Webhooks are checked after template
+expansion. Registered external agents add service credentials after the check.
+Tool approvals capture the revised arguments. The application rechecks them
+on replay and stops if they need further changes.
+
+Point the classifier at an **in-perimeter** OpenAI-compatible endpoint that
+supports JSON responses. Set these variables in the root `.env` for Compose
+or `backend/.env` for a local backend. Replace the example values.
+
+```dotenv
+EGRESS_CLASSIFIER_BASE_URL=https://llm.corp.example/v1
+EGRESS_CLASSIFIER_MODEL=policy-model
+EGRESS_CLASSIFIER_TIMEOUT_SECONDS=20
+EGRESS_CONFIDENTIAL_TERMS=corp.example,Project Marigold
+```
+
+Classification, rewriting and final verification use the same trusted
+endpoint and model. The timeout applies to each call. Supply
+`EGRESS_CLASSIFIER_API_KEY` separately if required. For Helm, use
+`config.extra` for the endpoint, model and timeout, and the app Secret for
+credentials and sensitive terms. Terms are comma-separated, case-insensitive
+substrings. Restart the API and workers together after changes.
+
+With no classifier URL, deployments using `LLM_PROVIDER=ollama` use their
+trusted `OLLAMA_BASE_URL` directly. The classifier model defaults to
+`DEFAULT_MODEL`. Other deployments block internet calls until a classifier is
+configured. A timeout, malformed response or model failure also blocks the
+request. User settings and chat fallbacks cannot redirect classification.
+
+To preview the behavior without running a search, send an authenticated
+`POST /api/v1/tools/evaluate` with the following JSON and the example
+confidential term configured.
+
+```json
+{"tool_name":"search_web","tool_args":{"query":"Project Marigold cache latency targets"}}
+```
+
+On success, `rewritten_args` contains only changed fields. Check that
+`rewritten_args.query` preserves the public topic and omits the test term.
+Public requests such as `lunar eclipse dates` have no changes. When no safe
+rewrite is possible, both `allowed` and `require_approval` are false.
+The preview grants no permission to skip the check during execution.
+
+Scheduled Research Inbox monitors keep goals, customer notes and learned
+feedback in local searches. For arXiv they check the configured monitor
+queries, or profile keywords when no queries are supplied. If neither is
+available, they skip arXiv. The job summary reports rewritten topics and
+blocked searches separately.
+Domain research uses the first monitor topic or the domain for arXiv and
+keeps the full objective in local search. Set the maximum paper count to
+zero to skip arXiv.
+
+The deployment must trust its LLMs and internal storage. Existing chat, job and
+audit retention policies still apply. A classifier can miss sensitive context.
+This guard covers the application’s internet tools. It cannot inspect every
+network request made by arbitrary code or independently configured services.
+Keep network restrictions on tools and sandboxes. Network-enabled Docker
+tools cannot mount knowledge-base documents.
+
 ## Development
 
 ### Repository layout

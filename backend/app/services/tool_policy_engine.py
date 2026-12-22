@@ -10,7 +10,7 @@ Semantics:
 from __future__ import annotations
 
 import ipaddress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 from uuid import UUID
@@ -23,12 +23,14 @@ from app.agent_core.plugin_specs import NAME_PREFIX
 from app.models.tool_policy import ToolPolicy
 from app.models.user import User
 from app.services import viewer_access
+from app.services.confidential_data import Classification, EgressBlocked
 from app.services.config_values import parse_uuid
 from app.services.document_deletion import (
     MAX_BATCH_DELETE,
     DocumentDeletionError,
     deletion_candidates,
 )
+from app.services.internet_tools import prepare_internet_tool
 from app.services.tool_registry import get_tool_metadata
 
 
@@ -38,6 +40,21 @@ class ToolDecision:
     require_approval: bool
     denied_reason: Optional[str] = None
     matched_policies: Optional[list[dict]] = None
+    egress_verdict: Classification | None = None
+    rewritten_args: dict[str, Any] | None = field(default=None, repr=False)
+
+    @property
+    def egress_blocked(self) -> bool:
+        return self.egress_verdict is not None
+
+    @classmethod
+    def egress_denial(cls, exc: EgressBlocked) -> ToolDecision:
+        return cls(
+            allowed=False,
+            require_approval=False,
+            denied_reason=str(exc),
+            egress_verdict=exc.verdict,
+        )
 
 
 def _match_policy(policy: ToolPolicy, tool_name: str) -> bool:
@@ -330,11 +347,21 @@ async def evaluate_tool_policy(
                 ],
             )
 
+    # None is a catalog/availability query. A real call, even one submitted
+    # for approval or replayed after approval, must pass the disclosure check.
+    effective = tool_args
+    if tool_args is not None and metadata and metadata.network != "none":
+        try:
+            effective = await prepare_internet_tool(tn, tool_args)
+        except EgressBlocked as exc:
+            return ToolDecision.egress_denial(exc)
+
     require_approval = any(bool(p.require_approval) for p in matched)
     return ToolDecision(
         allowed=True,
         require_approval=require_approval,
         denied_reason=None,
+        rewritten_args=effective if effective is not tool_args else None,
         matched_policies=[
             {
                 "id": str(p.id),

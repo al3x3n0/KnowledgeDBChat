@@ -5,7 +5,7 @@ Schemas for tool policies.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -56,3 +56,11 @@ class ToolPolicyEvaluateResponse(BaseModel):
     require_approval: bool
     denied_reason: Optional[str] = None
     matched_policies: Optional[list[dict]] = None
+    rewritten_args: Optional[
+        Annotated[
+            Dict[str, Any], Field(json_schema_extra={"additionalProperties": True})
+        ]
+    ] = Field(
+        None,
+        description="Changed tool arguments only, after a verified public rewrite.",
+    )

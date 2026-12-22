@@ -13,6 +13,8 @@ from app.services.external_agent_gateway_service import (
 )
 from app.services.secret_service import SecretService
 
+pytestmark = pytest.mark.usefixtures("public_egress")
+
 
 async def _public_resolver(_host, _port):
     return ["93.184.216.34"]

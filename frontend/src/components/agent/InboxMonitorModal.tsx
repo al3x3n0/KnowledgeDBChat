@@ -158,14 +158,14 @@ export const InboxMonitorModal: React.FC<InboxMonitorModalProps> = ({
                 />
                 <span className="text-sm text-gray-700">Search internal documents</span>
               </div>
-              <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={includeArxiv}
                   onChange={(e) => setIncludeArxiv(e.target.checked)}
                 />
                 <span className="text-sm text-gray-700">Search arXiv</span>
-              </div>
+              </label>
             </div>
 
             <div>
@@ -208,15 +208,23 @@ export const InboxMonitorModal: React.FC<InboxMonitorModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Monitor queries (optional, one per line)</label>
+              <label htmlFor="inbox-monitor-queries" className="block text-sm font-medium text-gray-700 mb-1">
+                Monitor queries (optional, one per line)
+              </label>
               <textarea
+                id="inbox-monitor-queries"
+                aria-describedby="inbox-monitor-queries-help"
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
                 rows={3}
                 value={monitorQueriesText}
                 onChange={(e) => setMonitorQueriesText(e.target.value)}
-                placeholder="e.g.\nLLM safety evaluation\ncustomer SLA latency"
+                placeholder={'LLM safety evaluation\nService latency benchmarks'}
               />
-              <p className="text-xs text-gray-500 mt-1">If empty, queries are derived from goal + customer profile/context.</p>
+              <p id="inbox-monitor-queries-help" className="text-xs text-gray-500 mt-1">
+                {includeArxiv
+                  ? 'Use public topics for arXiv or leave this blank to use profile keywords. The private model can rewrite sensitive topics. Only verified public queries are sent. Goals and customer notes stay local.'
+                  : 'If empty, local searches use the goal and customer profile.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">

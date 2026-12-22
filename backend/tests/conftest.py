@@ -292,6 +292,7 @@ def _no_live_llm_calls(monkeypatch: pytest.MonkeyPatch):
         "QWEN_API_KEY",
         "KIMI_API_KEY",
         "GLM_API_KEY",
+        "EGRESS_CLASSIFIER_API_KEY",
     ):
         if hasattr(settings, name):
             monkeypatch.setattr(settings, name, None, raising=False)
@@ -299,7 +300,23 @@ def _no_live_llm_calls(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         settings, "OLLAMA_BASE_URL", "http://127.0.0.1:1", raising=False
     )
+    monkeypatch.setattr(settings, "EGRESS_CLASSIFIER_BASE_URL", "")
+    monkeypatch.setattr(settings, "EGRESS_CLASSIFIER_MODEL", "")
+    monkeypatch.setattr(settings, "EGRESS_CLASSIFIER_TIMEOUT_SECONDS", 20.0)
+    monkeypatch.setattr(settings, "EGRESS_CONFIDENTIAL_TERMS", "")
     yield
+
+
+@pytest.fixture
+def public_egress(monkeypatch):
+    """Script the corporate model for tests with a simulated internet."""
+    from unittest.mock import AsyncMock
+
+    from app.services import confidential_data
+
+    model = AsyncMock(return_value='{"classification":"public"}')
+    monkeypatch.setattr(confidential_data, "_model_reply", model)
+    return model
 
 
 @pytest.fixture(autouse=True)

@@ -91,7 +91,7 @@ class _Web:
 
 
 @pytest.fixture
-def web(monkeypatch):
+def web(monkeypatch, public_egress):
     net = _Web()
     real_client = httpx.AsyncClient
 

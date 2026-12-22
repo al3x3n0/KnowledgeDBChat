@@ -14,6 +14,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Document, DocumentSource
+from app.services.confidential_data import require_public
 
 
 def _arxiv_id_from_source_identifier(source_identifier: Optional[str]) -> Optional[str]:
@@ -161,6 +162,7 @@ class PaperEnrichmentService:
 
     async def _fetch_arxiv_bibtex(self, arxiv_id: str) -> Optional[str]:
         url = f"https://arxiv.org/bibtex/{arxiv_id}"
+        await require_public("fetch_url", {"url": url})
         try:
             async with httpx.AsyncClient(
                 timeout=20.0, headers={"User-Agent": "KnowledgeDBChat/1.0"}
@@ -196,6 +198,7 @@ class PaperEnrichmentService:
         if not doi:
             return None
         url = f"https://api.crossref.org/works/{doi}"
+        await require_public("fetch_url", {"url": url})
         try:
             async with httpx.AsyncClient(
                 timeout=20.0, headers={"User-Agent": "KnowledgeDBChat/1.0"}

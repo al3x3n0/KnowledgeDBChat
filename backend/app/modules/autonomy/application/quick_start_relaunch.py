@@ -13,6 +13,7 @@ from app.schemas.agent_job import (
 )
 from app.services.agent_job_queue_helpers import extract_launch_mode as _launch_mode
 from app.services.agent_scope_service import normalize_scope_config
+from app.services.config_values import bounded_int
 
 
 def _job_config(job: Any) -> dict[str, Any]:
@@ -206,7 +207,7 @@ def build_domain_research_relaunch_request(
                 else None
             ),
             max_documents=int(config.get("max_documents") or 10),
-            max_papers=int(config.get("max_papers") or 8),
+            max_papers=bounded_int(config.get("max_papers"), 8, 0, 25),
             profile_id=config.get("profile_id"),
             confidence_threshold=float(config.get("confidence_threshold") or 0.7),
             start_immediately=True,

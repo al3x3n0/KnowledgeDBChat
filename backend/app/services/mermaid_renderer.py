@@ -7,16 +7,22 @@ Renders Mermaid diagram code to PNG images using local or external Kroki service
 import base64
 import zlib
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
 
 from app.core.config import settings
+from app.services.confidential_data import EgressBlocked, require_public
 from app.utils.per_loop import PerLoop
 
 
 class MermaidRenderError(Exception):
     """Raised when Mermaid rendering fails."""
+
+
+class MermaidEgressBlocked(EgressBlocked, MermaidRenderError):
+    """Do not retry a denied diagram at another renderer."""
 
 
 class MermaidRenderer:
@@ -192,25 +198,21 @@ class MermaidRenderer:
             return await self._render_via_kroki(
                 code, format="png", base_url=self._kroki_url
             )
+        except EgressBlocked:
+            raise
         except Exception as e:
             logger.warning(f"Local Kroki rendering failed: {e}")
 
             # Try fallback if enabled
             if self._use_fallback and self._fallback_url != self._kroki_url:
                 try:
-                    # The fallback is a public service by default, so the
-                    # diagram source leaves the deployment. Say so at warning
-                    # level: a local Kroki missing its Mermaid companion sent
-                    # every diagram to kroki.io and nothing recorded it.
-                    logger.warning(
-                        "Rendering diagram via the external fallback "
-                        f"{self._fallback_url}; diagram source leaves this "
-                        "deployment. Local Kroki failed: %s" % e
-                    )
-                    self.last_render_used_fallback = True
-                    return await self._render_via_kroki(
+                    rendered = await self._render_via_kroki(
                         code, format="png", base_url=self._fallback_url
                     )
+                    self.last_render_used_fallback = True
+                    return rendered
+                except EgressBlocked:
+                    raise
                 except Exception as fallback_error:
                     logger.error(f"Fallback Kroki also failed: {fallback_error}")
                     raise MermaidRenderError(
@@ -244,6 +246,8 @@ class MermaidRenderer:
                 code, format="svg", base_url=self._kroki_url
             )
             return result.decode("utf-8")
+        except EgressBlocked:
+            raise
         except Exception as e:
             logger.warning(f"Local Kroki SVG rendering failed: {e}")
 
@@ -255,6 +259,8 @@ class MermaidRenderer:
                         code, format="svg", base_url=self._fallback_url
                     )
                     return result.decode("utf-8")
+                except EgressBlocked:
+                    raise
                 except Exception as fallback_error:
                     logger.error(f"Fallback Kroki SVG also failed: {fallback_error}")
                     raise MermaidRenderError(
@@ -263,22 +269,39 @@ class MermaidRenderer:
 
             raise MermaidRenderError(f"Failed to render diagram: {e}")
 
+    async def check_render_request(
+        self, code: str, *, base_url: Optional[str] = None
+    ) -> bool:
+        """Check the renderer in use. Return whether the request is external."""
+        kroki_base = base_url or self._kroki_url
+        # Helm also supports an external *primary*. Exempt only the bundled
+        # service names and loopback, never a fallback or arbitrary hostname.
+        host = urlsplit(kroki_base).hostname or ""
+        local = host in {"localhost", "127.0.0.1", "::1", "kroki", "kroki-mermaid"} or (
+            "." not in host and host.endswith("-kroki")
+        )
+        if kroki_base == self._kroki_url and local:
+            return False
+        try:
+            await require_public(
+                "render_diagram", {"url": kroki_base, "diagram_code": code}
+            )
+        except EgressBlocked as exc:
+            raise MermaidEgressBlocked(exc.verdict) from exc
+        return True
+
     async def _render_via_kroki(
         self, code: str, format: str = "png", base_url: Optional[str] = None
     ) -> bytes:
-        """
-        Render diagram using Kroki API.
-
-        Args:
-            code: Mermaid diagram code
-            format: Output format (png, svg)
-            base_url: Kroki base URL (defaults to local)
-
-        Returns:
-            Rendered image/SVG as bytes
-        """
-        client = await self._get_client()
+        """Render the checked diagram as PNG or SVG using the selected Kroki API."""
         kroki_base = base_url or self._kroki_url
+        if await self.check_render_request(code, base_url=kroki_base):
+            # Only report external rendering after the request is cleared.
+            logger.warning(
+                "Sending public diagram source to renderer {}",
+                urlsplit(kroki_base).hostname,
+            )
+        client = await self._get_client()
         companion = self._is_companion(kroki_base)
 
         if not companion:

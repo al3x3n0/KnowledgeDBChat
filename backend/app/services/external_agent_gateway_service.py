@@ -23,11 +23,17 @@ from app.core.config import settings
 from app.models.secret import UserSecret
 from app.models.user import User
 from app.models.workflow import UserTool
+from app.services.confidential_data import EgressBlocked, require_public
+from app.services.internet_rewrite import prepare_public_request
 from app.services.secret_service import SecretService
 
 
 class ExternalAgentGatewayError(RuntimeError):
     """Raised when an external-agent request is unsafe or unsuccessful."""
+
+
+class ExternalAgentEgressBlocked(EgressBlocked, ExternalAgentGatewayError):
+    """A confidentiality refusal, distinct from a delivery failure."""
 
 
 AddressResolver = Callable[[str, int], Awaitable[Iterable[str]]]
@@ -189,6 +195,32 @@ class ExternalAgentGatewayService:
                 f"{normalized_capability!r}"
             )
 
+        invocation_id = str(request_id or "").strip() or str(uuid4())
+        method, target_url, request_body = self._request_for_capability(
+            config=config,
+            capability=normalized_capability,
+            payload=payload,
+            request_id=invocation_id,
+        )
+        encoded_request = self._encode_request(request_body)
+        # Includes URL parameters for read routes and the caller-controlled
+        # request ID. Retrieve service credentials only after classification.
+        try:
+            request = {
+                "url": target_url,
+                "request_id": invocation_id,
+                "body": request_body,
+            }
+            if config["provider_type"] == "generic_agent":
+                safe = await prepare_public_request("external_agent", request)
+                if safe is not request:
+                    encoded_request = self._encode_request(safe["body"])
+            else:
+                # Typed experiment and approval calls have exact semantics.
+                await require_public("external_agent", request)
+        except EgressBlocked as exc:
+            raise ExternalAgentEgressBlocked(exc.verdict) from exc
+
         parsed = urlparse(config["endpoint_url"])
         port = parsed.port or 443
         addresses = list(await self._resolver(str(parsed.hostname), port))
@@ -196,11 +228,12 @@ class ExternalAgentGatewayService:
             raise ExternalAgentGatewayError("External agent host did not resolve")
         for address in addresses:
             self._assert_public_address(address, hostname=str(parsed.hostname))
-
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": "KnowledgeOps-Lab-External-Agent-Gateway/1",
+            "Idempotency-Key": invocation_id,
+            "X-Request-ID": invocation_id,
         }
         await self._apply_authentication(
             headers=headers,
@@ -208,32 +241,6 @@ class ExternalAgentGatewayService:
             user=user,
             db=db,
         )
-
-        invocation_id = str(request_id or "").strip() or str(uuid4())
-        headers["Idempotency-Key"] = invocation_id
-        headers["X-Request-ID"] = invocation_id
-        method, target_url, request_body = self._request_for_capability(
-            config=config,
-            capability=normalized_capability,
-            payload=payload,
-            request_id=invocation_id,
-        )
-        try:
-            encoded_request = (
-                json.dumps(
-                    request_body, separators=(",", ":"), ensure_ascii=False
-                ).encode("utf-8")
-                if request_body is not None
-                else b""
-            )
-        except (TypeError, ValueError) as exc:
-            raise ExternalAgentGatewayError(
-                "External agent request must be JSON serializable"
-            ) from exc
-        if len(encoded_request) > self.MAX_REQUEST_BYTES:
-            raise ExternalAgentGatewayError(
-                "External agent request exceeded size limit"
-            )
         started = time.perf_counter()
         content = bytearray()
         try:
@@ -298,6 +305,25 @@ class ExternalAgentGatewayService:
                 "execution_time_ms": elapsed_ms,
             },
         }
+
+    def _encode_request(self, body: Optional[Dict[str, Any]]) -> bytes:
+        try:
+            encoded = (
+                json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode(
+                    "utf-8"
+                )
+                if body is not None
+                else b""
+            )
+        except (TypeError, ValueError) as exc:
+            raise ExternalAgentGatewayError(
+                "External agent request must be JSON serializable"
+            ) from exc
+        if len(encoded) > self.MAX_REQUEST_BYTES:
+            raise ExternalAgentGatewayError(
+                "External agent request exceeded size limit"
+            )
+        return encoded
 
     def _request_for_capability(
         self,

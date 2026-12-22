@@ -39,6 +39,7 @@ from app.mcp.tools.search import SearchTool
 from app.mcp.tools.web_scrape import WebScrapeTool
 from app.models.mcp_config import MCP_TOOLS, RESEARCH_NOTES_TOOL, RESEARCH_PROGRAM_TOOL
 from app.services.agent_harness_backbone import PROTOCOL_VERSIONS, handle_rpc
+from app.services.confidential_data import EgressBlocked, internet_call_scope
 
 # Initialize tools
 search_tool = SearchTool()
@@ -322,6 +323,7 @@ async def list_tools(
 
 
 @mcp_router.post(TOOL_CALL_PATH, response_model=MCPToolCallResponse)
+@internet_call_scope()
 async def call_tool(
     request: Request,
     tool_call: MCPToolCallRequest,
@@ -367,6 +369,9 @@ async def call_tool(
                 detail=decision.denied_reason or "Tool denied by policy",
             )
 
+        rewritten = getattr(decision, "rewritten_args", None)
+        if rewritten is not None:
+            args = rewritten
         require_approval = (
             bool(decision.require_approval) or tool_name == "docker_execute"
         )
@@ -380,6 +385,7 @@ async def call_tool(
                 policy_decision={
                     "allowed": bool(decision.allowed),
                     "require_approval": bool(require_approval),
+                    "egress_rewritten": rewritten is not None,
                     "denied_reason": decision.denied_reason,
                     "matched_policies": decision.matched_policies,
                 },
@@ -572,6 +578,10 @@ async def call_tool(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     except Exception as e:
         logger.error(f"MCP tool call error: {tool_name}, error={e}")
 

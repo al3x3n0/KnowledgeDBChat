@@ -7,11 +7,14 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from urllib.parse import urljoin
 
 import httpx
 from loguru import logger
 
 from app.core.config import settings
+from app.services.confidential_data import EgressBlocked, require_public
+from app.services.internet_rewrite import prepare_public_request
 
 from .base_connector import BaseConnector
 
@@ -240,17 +243,27 @@ class ArxivConnector(BaseConnector):
             # remote server's to decide, and a paper with a hundred megabytes
             # of figures should not become this process's memory problem.
             data = bytearray()
-            async with self.session.stream(
-                "GET", pdf_url, timeout=timeout, follow_redirects=True
-            ) as response:
-                response.raise_for_status()
-                async for chunk in response.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > max_bytes:
-                        return None, (
-                            f"The PDF exceeded {max_bytes} bytes and was not "
-                            "downloaded; only the abstract is present."
-                        )
+            for _ in range(6):
+                await require_public("fetch_url", {"url": pdf_url})
+                async with self.session.stream(
+                    "GET", pdf_url, timeout=timeout, follow_redirects=False
+                ) as response:
+                    if response.has_redirect_location:
+                        pdf_url = urljoin(pdf_url, response.headers["location"])
+                        continue
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes():
+                        data.extend(chunk)
+                        if len(data) > max_bytes:
+                            return None, (
+                                f"The PDF exceeded {max_bytes} bytes and was not "
+                                "downloaded; only the abstract is present."
+                            )
+                    break
+            else:
+                return None, "Too many redirects while fetching the PDF."
+        except EgressBlocked:
+            raise
         except Exception as exc:
             return None, (
                 f"The PDF at {pdf_url} could not be fetched ({exc}); only the "
@@ -321,7 +334,10 @@ class ArxivConnector(BaseConnector):
     async def _fetch_entries(self, params: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not self.session:
             raise RuntimeError("HTTP session not initialized")
-        response = await self.session.get(self.api_url, params=params)
+        request = await prepare_public_request(
+            "search_arxiv", {"url": self.api_url, "params": params}
+        )
+        response = await self.session.get(self.api_url, params=request["params"])
         response.raise_for_status()
         return self._parse_feed(response.text)
 
@@ -331,6 +347,8 @@ class ArxivConnector(BaseConnector):
         params = {"id_list": identifier.split("/")[-1]}
         try:
             await self._fetch_entries(params)
+        except EgressBlocked:
+            raise
         except Exception as exc:
             logger.warning(f"Failed to hydrate ArXiv entry {identifier}: {exc}")
 

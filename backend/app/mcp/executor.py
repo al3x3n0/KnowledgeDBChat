@@ -22,6 +22,8 @@ from app.mcp.tools.research_notes import read_research_notes
 from app.mcp.tools.search import SearchTool
 from app.mcp.tools.web_scrape import WebScrapeTool
 from app.models.mcp_config import RESEARCH_NOTES_TOOL, RESEARCH_PROGRAM_TOOL
+from app.services.confidential_data import internet_call_scope
+from app.services.internet_tools import prepare_internet_tool
 
 _search_tool = SearchTool()
 _documents_tool = DocumentsTool()
@@ -49,6 +51,7 @@ def research_program_context(program_names: list[str]) -> Dict[str, Any]:
     }
 
 
+@internet_call_scope()
 async def execute_mcp_tool(
     *,
     tool_name: str,
@@ -61,6 +64,8 @@ async def execute_mcp_tool(
         return {"error": "Missing tool name"}
 
     await auth.require_tool(name, db)
+    # The approval replay path calls this executor without the HTTP handler.
+    args = await prepare_internet_tool(f"mcp:{name}", args)
     if name == RESEARCH_PROGRAM_TOOL:
         return research_program_context(auth.api_key.mcp_programs)
     if name == RESEARCH_NOTES_TOOL:

@@ -359,7 +359,7 @@ async def test_create_presentation_refuses_a_style_nothing_builds(
 
 
 async def test_create_repo_report_stores_a_job_and_queues_it(
-    db_session, test_user, queued
+    db_session, test_user, queued, public_egress
 ):
     result = await GenerationTool().create_repo_report(
         _auth(test_user), db_session, repo_url="https://github.com/acme/tool.git"
@@ -369,6 +369,18 @@ async def test_create_repo_report_stores_a_job_and_queues_it(
     assert job.repo_name == "acme/tool"
     assert job.repo_type == "github"
     assert queued[0][1] == (result["job_id"], str(test_user.id))
+    public_egress.assert_awaited_once()
+
+
+async def test_confidential_repo_report_is_not_queued(db_session, test_user, queued):
+    result = await GenerationTool().create_repo_report(
+        _auth(test_user),
+        db_session,
+        repo_url="https://github.com/acme/tool?token=Marigold",
+    )
+    assert result["error_code"] == "egress_blocked"
+    assert "Marigold" not in str(result)
+    assert queued == []
 
 
 async def test_create_repo_report_refuses_a_format_nothing_builds(

@@ -23,6 +23,7 @@ from app.schemas.repo_report import (
     RepoReportJobResponse,
 )
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked, require_public
 from app.services.repo_analysis_service import parse_repo_url as _parse_repo_url
 from app.services.storage_service import StorageService
 from app.utils.http_headers import content_disposition
@@ -111,13 +112,12 @@ async def create_repo_report(
 
     elif request.repo_url:
         try:
-            logger.info(
-                f"Parsing repo URL: '{request.repo_url}' (len={len(request.repo_url)})"
-            )
+            await require_public("create_repo_report", {"repo_url": request.repo_url})
             repo_type, owner, repo = _parse_repo_url(request.repo_url)
-            logger.info(f"Parsed: type={repo_type}, owner={owner}, repo={repo}")
             repo_name = f"{owner}/{repo}"
             repo_url = request.repo_url
+        except EgressBlocked as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     else:

@@ -23,6 +23,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.agent_core.plugin_specs import NAME_PREFIX
 from app.core.config import settings
 from app.core.database import async_session_factory
 from app.models.agent_definition import AgentConversationContext, AgentDefinition
@@ -58,6 +59,11 @@ from app.services.agent_tool_providers.sandbox_skill import (
 from app.services.agent_tools import AGENT_TOOLS, validate_tool_params
 from app.services.arxiv_search_service import ArxivSearchService
 from app.services.auth_service import is_admin
+from app.services.confidential_data import (
+    INTERNET_TOOL_GUIDANCE,
+    EgressBlocked,
+    internet_call_scope,
+)
 from app.services.config_values import bounded_int, like_literal, parse_date, parse_uuid
 from app.services.document_deletion import (
     MAX_BATCH_DELETE,
@@ -932,6 +938,7 @@ tell you.
         planning_prompt = f"""{agent.system_prompt}
 
 You are acting as the {agent.display_name}. Based on the user's message, decide which tools to call.
+{INTERNET_TOOL_GUIDANCE}
 {memory_section}
 Available tools for your role:
 {tools_desc}
@@ -1093,6 +1100,7 @@ Your response:"""
             logger.error(f"Error parsing tool calls: {e}")
             return []
 
+    @internet_call_scope()
     async def _execute_tool(
         self,
         tool_call: AgentToolCall,
@@ -1113,7 +1121,10 @@ Your response:"""
             # Tool policies: allow-by-default with explicit denies and optional approvals.
             try:
                 from app.models.user import User
-                from app.services.tool_policy_engine import evaluate_tool_policy
+                from app.services.tool_policy_engine import (
+                    ToolDecision,
+                    evaluate_tool_policy,
+                )
 
                 user = await db.get(User, user_id)
                 decision = await evaluate_tool_policy(
@@ -1123,19 +1134,57 @@ Your response:"""
                     user=user,
                     agent_definition_id=agent_definition_id,
                 )
+                rewritten = getattr(decision, "rewritten_args", None)
+                if rewritten is not None:
+                    tool_call.tool_input = tool_input = rewritten
+                needs_approval = settings.AGENT_REQUIRE_TOOL_APPROVAL and (
+                    tool_name in (settings.AGENT_DANGEROUS_TOOLS or [])
+                    or decision.require_approval
+                )
+                is_custom = tool_name == "run_custom_tool" or tool_name.startswith(
+                    NAME_PREFIX
+                )
+                if decision.allowed and audit is None and (needs_approval or is_custom):
+                    from app.services.custom_tool_service import (
+                        CustomToolService,
+                        ToolExecutionError,
+                    )
+
+                    try:
+                        effective = await CustomToolService.prepare_proposal(
+                            db, user_id, tool_name, tool_input
+                        )
+                        if effective is None:
+                            decision = ToolDecision(False, False, "User tool not found")
+                        elif effective is not tool_input:
+                            tool_call.tool_input = tool_input = rewritten = effective
+                    except EgressBlocked as exc:
+                        decision = ToolDecision.egress_denial(exc)
+                    except ToolExecutionError:
+                        decision = ToolDecision(False, False, "Invalid tool template")
                 decision_snapshot = {
                     "allowed": bool(decision.allowed),
                     "require_approval": bool(decision.require_approval),
                     "denied_reason": decision.denied_reason,
                     "matched_policies": decision.matched_policies,
                 }
+                if rewritten is not None:
+                    decision_snapshot["egress_rewritten"] = True
                 if not decision.allowed:
+                    verdict = getattr(decision, "egress_verdict", None)
+                    if verdict is not None:
+                        tool_call.tool_input = {}
+                        tool_input = {}
+                        if audit is not None:
+                            audit.tool_input = {}
+                        decision_snapshot["egress_blocked"] = True
                     tool_call.status = "failed"
                     tool_call.error = decision.denied_reason or "Tool denied by policy"
-                    tool_call.tool_output = {
-                        "error": "tool_denied",
-                        "message": tool_call.error,
-                    }
+                    tool_call.tool_output = (
+                        EgressBlocked(verdict).tool_error()
+                        if verdict is not None
+                        else {"error": "tool_denied", "message": tool_call.error}
+                    )
 
                     if audit is None:
                         audit = ToolExecutionAudit(
@@ -1201,26 +1250,10 @@ Your response:"""
                     conversation_id=conversation_id,
                     tool_name=tool_name,
                     tool_input=jsonable_encoder(tool_input),
-                    policy_decision=jsonable_encoder(
-                        {
-                            "allowed": True,
-                            "require_approval": bool(getattr(decision, "require_approval", False)),  # type: ignore[name-defined]
-                            "denied_reason": None,
-                            "matched_policies": getattr(decision, "matched_policies", None),  # type: ignore[name-defined]
-                        }
-                    ),
+                    policy_decision=jsonable_encoder(decision_snapshot),
                     status="running",
                 )
-                policy_requires_approval = False
-                try:
-                    policy_requires_approval = bool(decision.require_approval)  # type: ignore[name-defined]
-                except Exception:
-                    policy_requires_approval = False
-
-                if settings.AGENT_REQUIRE_TOOL_APPROVAL and (
-                    tool_name in set(settings.AGENT_DANGEROUS_TOOLS or [])
-                    or policy_requires_approval
-                ):
+                if needs_approval:
                     audit.approval_required = True
                     audit.approval_mode = "owner_and_admin"
                     audit.approval_status = "pending_owner"
@@ -1316,13 +1349,22 @@ Your response:"""
             else:
                 raise ValueError(f"Unknown tool: {tool_name}")
 
+            if rewritten is not None and isinstance(result, dict):
+                result = {**result, "egress_rewritten": True}
             tool_call.tool_output = result
-            tool_call.status = "completed"
+            blocked = EgressBlocked.from_tool_error(result)
+            tool_call.status = "failed" if blocked else "completed"
+            if blocked:
+                tool_call.error = str(blocked)
+                tool_call.tool_input = {}
+                tool_call.tool_output = result = blocked.tool_error()
             tool_call.execution_time_ms = int((time.time() - start_time) * 1000)
 
             if audit:
                 audit.tool_output = jsonable_encoder(result)
-                audit.status = "completed"
+                audit.status = tool_call.status
+                if blocked:
+                    audit.record_egress_denial(tool_call.error)
                 audit.execution_time_ms = tool_call.execution_time_ms
                 await db.commit()
 
@@ -1808,6 +1850,9 @@ Your response:"""
         result_call = await self._execute_tool(tool_call, user_id, db)
 
         if result_call.status == "failed":
+            blocked = EgressBlocked.from_tool_error(result_call.tool_output)
+            if blocked:
+                raise blocked
             raise Exception(result_call.error or f"Tool {tool_name} failed")
 
         return result_call.tool_output or {}
@@ -1976,6 +2021,8 @@ Your response:"""
                 max_content_chars=max_content_chars,
                 private_hosts=allowlisted_hosts,
             )
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except ValueError as exc:
             # A refusal -- a blocked address, a bad scheme, a bound out of
             # range -- is the tool's answer, not a crash.
@@ -4411,7 +4458,6 @@ Generate the Mermaid diagram code:"""
     ) -> Dict[str, Any]:
         """Execute a user-defined custom tool."""
         from app.models.user import User
-        from app.models.workflow import UserTool
         from app.services.custom_tool_service import (
             CustomToolService,
             ToolExecutionError,
@@ -4425,13 +4471,7 @@ Generate the Mermaid diagram code:"""
 
         try:
             # Find the tool by name
-            result = await db.execute(
-                select(UserTool).where(
-                    UserTool.user_id == user_id,
-                    func.lower(UserTool.name) == func.lower(tool_name),
-                )
-            )
-            tool = result.scalar_one_or_none()
+            tool = await CustomToolService.find_by_name(db, user_id, tool_name)
 
             if not tool:
                 return {
@@ -4466,6 +4506,8 @@ Generate the Mermaid diagram code:"""
                 "execution_time_ms": execution_result.get("execution_time_ms", 0),
             }
 
+        except EgressBlocked as exc:
+            return {"status": "failed", **exc.tool_error()}
         except ToolExecutionError as e:
             return {"status": "failed", "tool_name": tool_name, "error": str(e)}
         except Exception as e:
@@ -4608,13 +4650,6 @@ Please complete this task and provide a focused, detailed response.
 Include relevant information from the knowledge base when applicable.
 """
 
-            # Process with target agent (using a simplified approach)
-            # We run the agent's system prompt + task through the LLM
-            messages = [
-                {"role": "system", "content": target_agent.system_prompt},
-                {"role": "user", "content": delegation_prompt},
-            ]
-
             # Get tools available to the delegated agent: what chat can run,
             # since that is where a delegated call is executed.
             chat_tools = self._chat_tools()
@@ -4631,6 +4666,21 @@ Include relevant information from the knowledge base when applicable.
                 allowed_tools = [
                     t for t in chat_tools if t["name"] != "delegate_to_agent"
                 ]
+
+            from app.agent_core.tool_specs import spec_for
+
+            system_prompt = target_agent.system_prompt
+            for tool in allowed_tools:
+                spec = spec_for(tool["name"])
+                if tool["name"] == "run_custom_tool" or (
+                    spec is not None and spec.network != "none"
+                ):
+                    system_prompt = f"{system_prompt}\n{INTERNET_TOOL_GUIDANCE}"
+                    break
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": delegation_prompt},
+            ]
 
             # Generate response from the delegated agent. Native tool calling:
             # the completion carries the calls, so nothing is parsed out of
@@ -5112,6 +5162,8 @@ Include relevant information from the knowledge base when applicable.
                 "render_error": result.get("render_error"),
             }
 
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as e:
             logger.error(f"Error generating GitLab architecture: {e}")
             return {

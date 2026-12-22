@@ -40,6 +40,7 @@ from app.services.compops_webhook_service import (
     CompOpsWebhookConflictError,
     compops_webhook_service,
 )
+from app.services.confidential_data import EgressBlocked
 from app.services.custom_tool_service import CustomToolService, ToolExecutionError
 from app.services.external_agent_gateway_service import (
     ExternalAgentGatewayError,
@@ -551,12 +552,26 @@ async def invoke_external_agent(
             detail=decision.denied_reason or "External agent denied by policy",
         )
 
+    if (
+        decision.require_approval
+        or (tool.config or {}).get("provider_type", "generic_agent") == "generic_agent"
+    ):
+        try:
+            effective = await CustomToolService().prepare_pending_request(
+                tool, tool_input
+            )
+        except EgressBlocked as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+    else:
+        effective = tool_input
+
     audit = ToolExecutionAudit(
         user_id=current_user.id,
         tool_name=tool_name,
-        tool_input=tool_input,
+        tool_input=effective,
         policy_decision={
             "allowed": bool(decision.allowed),
+            "egress_rewritten": effective is not tool_input,
             "require_approval": bool(decision.require_approval),
             "denied_reason": decision.denied_reason,
             "matched_policies": decision.matched_policies,
@@ -578,7 +593,7 @@ async def invoke_external_agent(
     try:
         result = await CustomToolService().execute_tool(
             tool=tool,
-            inputs=tool_input,
+            inputs=effective,
             user=current_user,
             db=db,
             bypass_approval_gate=True,
@@ -610,6 +625,8 @@ async def invoke_external_agent(
     ) as exc:
         audit.status = "failed"
         audit.error = str(exc)[:4000]
+        if isinstance(exc, EgressBlocked):
+            audit.record_egress_denial(str(exc))
         await db.commit()
         return ExternalAgentInvokeResponse(
             status="failed",

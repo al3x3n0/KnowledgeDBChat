@@ -33,7 +33,7 @@ DNS = {
 
 
 @pytest.fixture
-def network(monkeypatch):
+def network(monkeypatch, public_egress):
     """Names resolve as DNS says; requests are answered here and recorded."""
     sent = []
 
@@ -192,6 +192,6 @@ async def test_the_pinned_backend_refuses_a_private_answer(monkeypatch):
 )
 def test_the_repo_scout_fetches_arxiv_pages_only(url, fetched):
     """An inbox item's stored URL was fetched wherever it pointed."""
-    from app.api.endpoints.research_inbox import _arxiv_page_url
+    from app.services.arxiv_search_service import arxiv_page_url
 
-    assert _arxiv_page_url(url) == fetched
+    assert arxiv_page_url(url) == fetched

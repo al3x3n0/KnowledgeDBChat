@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from app.models.agent_job import AgentJob
+from app.services.config_values import bounded_int
 
 
 class DomainResearchPromotionSeedError(ValueError):
@@ -64,8 +65,7 @@ def build_domain_research_promotion_seed(
             "research_mode": str(
                 config.get("research_mode") or "literature_to_hypothesis"
             ).strip(),
-            "monitor_queries": monitor_queries
-            or [f"{domain} {objective}".strip()[:240]],
+            "monitor_queries": monitor_queries or [domain],
             "repo_source_ids": repo_source_ids or None,
             "benchmark_queries": benchmark_queries or None,
             "report_format": str(
@@ -105,7 +105,7 @@ def build_domain_research_promotion_seed(
                 )
             ),
             "max_documents": int(config.get("max_documents") or 10),
-            "max_papers": int(config.get("max_papers") or 8),
+            "max_papers": bounded_int(config.get("max_papers"), 8, 0, 25),
             "start_immediately": False,
         },
         "portfolio": {

@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.core.celery import celery_app
 from app.core.database import create_celery_session
 from app.models.repo_report import RepoReportJob
+from app.services.confidential_data import EgressBlocked
 from app.services.repo_analysis_service import RepoAnalysisService
 from app.services.repo_presentation_generator import RepoPresentationGenerator
 from app.services.repo_report_generator import RepoReportGenerator
@@ -181,7 +182,7 @@ async def _generate_repo_report_async(job_id: str, user_id: str):
 
             logger.info(f"Repo report job {job_id} completed successfully: {file_path}")
 
-        except RepoReportGenerationError as e:
+        except (RepoReportGenerationError, EgressBlocked) as e:
             # Known error - update job with error message
             job.status = "failed"
             job.error = str(e)

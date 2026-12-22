@@ -19,6 +19,7 @@ from app.models.document import Document, DocumentSource
 from app.models.user import User
 from app.services.arxiv_search_service import ArxivSearchService
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked
 from app.services.llm_service import LLMService, load_user_llm_settings
 
 router = APIRouter()
@@ -67,11 +68,13 @@ async def search_arxiv(
             "max_results": result.max_results,
             "items": result.items,
         }
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except httpx.HTTPStatusError as exc:
         # Map arXiv errors to user-facing validation errors when possible.
         status = getattr(exc.response, "status_code", None)
         if status and 400 <= int(status) < 500:
-            logger.warning(f"ArXiv search rejected query '{q_clean}': {exc}")
+            logger.warning(f"ArXiv rejected the search request (HTTP {status})")
             raise HTTPException(
                 status_code=422, detail="arXiv rejected the query (check syntax)"
             )

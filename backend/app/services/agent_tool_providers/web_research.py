@@ -12,6 +12,8 @@ from app.services.agent_tool_providers.base import (
     FunctionToolProvider,
 )
 from app.services.agent_tool_providers.common import _tool_snapshot_context
+from app.services.confidential_data import EgressBlocked
+from app.services.internet_rewrite import prepare_public_request
 
 
 def build_autonomous_web_research_provider(executor: Any) -> FunctionToolProvider:
@@ -31,10 +33,12 @@ def build_autonomous_web_research_provider(executor: Any) -> FunctionToolProvide
             return {"error": "query is required"}
         try:
             max_results = max(1, min(int(params.get("max_results", 5) or 5), 10))
+            request = await prepare_public_request("search_web", {"query": query})
+            query = request["query"]
             async with httpx.AsyncClient(
                 timeout=15.0,
                 headers={"User-Agent": "Mozilla/5.0 (compatible; KnowledgeDBChat/1.0)"},
-                follow_redirects=True,
+                follow_redirects=False,
             ) as client:
                 resp = await client.get(
                     "https://html.duckduckgo.com/html/", params={"q": query}
@@ -95,6 +99,8 @@ def build_autonomous_web_research_provider(executor: Any) -> FunctionToolProvide
                     "count": len(results_list),
                 },
             }
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as exc:
             return {"error": f"Web search failed: {exc}"}
 
@@ -150,6 +156,8 @@ def build_autonomous_web_research_provider(executor: Any) -> FunctionToolProvide
                     "content_length": len(content),
                 },
             }
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as exc:
             return {"error": f"Failed to fetch URL: {exc}"}
 
@@ -192,6 +200,8 @@ def build_autonomous_web_research_provider(executor: Any) -> FunctionToolProvide
                     "focus": focus or None,
                 },
             }
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as exc:
             return {"error": f"URL summarization failed: {exc}"}
 

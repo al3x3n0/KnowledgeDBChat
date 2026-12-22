@@ -2307,6 +2307,7 @@ async def research_job(db_session, test_user):
     return await _agent_job(db_session, test_user, status="running")
 
 
+@pytest.mark.usefixtures("public_egress")
 class TestFindRelatedPapers:
     async def test_a_document_is_searched_for_by_its_title(
         self, db_session, research_job, monkeypatch
@@ -2475,6 +2476,7 @@ def _days_ago(days):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+@pytest.mark.usefixtures("public_egress")
 class TestMonitorArxivTopic:
     async def test_recent_papers_on_the_topic_come_back_as_findings(
         self, db_session, research_job, monkeypatch

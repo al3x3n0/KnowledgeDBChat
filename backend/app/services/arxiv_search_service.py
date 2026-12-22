@@ -7,8 +7,57 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
+from urllib.parse import urlparse, urlunparse
 
 import httpx
+
+from app.services.confidential_data import require_public
+from app.services.internet_rewrite import prepare_public_request
+
+ARXIV_API_URL = "https://export.arxiv.org/api/query"
+
+
+def arxiv_search_params(
+    query: str,
+    start: int = 0,
+    max_results: int = 10,
+    sort_by: str = "relevance",
+    sort_order: str = "descending",
+) -> dict[str, Any]:
+    """Build the same request for policy checks and the HTTP client."""
+    return {
+        "search_query": query.strip(),
+        "start": max(0, int(start)),
+        "max_results": max(1, min(int(max_results), 50)),
+        "sortBy": sort_by,
+        "sortOrder": sort_order,
+    }
+
+
+def arxiv_page_url(url: str) -> str | None:
+    """Only fetch stored arXiv links over HTTPS, including old HTTP entry IDs."""
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    if parsed.username or parsed.password or parsed.port not in (None, 80, 443):
+        return None
+    if host != "arxiv.org" and not host.endswith(".arxiv.org"):
+        return None
+    return urlunparse(("https", host, parsed.path, "", parsed.query, ""))
+
+
+async def fetch_arxiv_page(url: str) -> str:
+    """Shared by interactive and background repository discovery."""
+    entry_url = arxiv_page_url(url)
+    if not entry_url:
+        return ""
+    await require_public("fetch_url", {"url": entry_url})
+    async with httpx.AsyncClient(
+        timeout=20.0, headers={"User-Agent": "KnowledgeDBChat-RepoScout"}
+    ) as client:
+        resp = await client.get(entry_url)
+        return resp.text if resp.status_code == 200 else ""
 
 
 @dataclass
@@ -20,7 +69,7 @@ class ArxivSearchResult:
 
 
 class ArxivSearchService:
-    def __init__(self, api_url: str = "https://export.arxiv.org/api/query") -> None:
+    def __init__(self, api_url: str = ARXIV_API_URL) -> None:
         self.api_url = api_url.rstrip("/")
 
     async def search(
@@ -36,14 +85,14 @@ class ArxivSearchService:
         if not q:
             raise ValueError("Query is required")
 
-        params = {
-            "search_query": q,
-            "start": max(0, int(start)),
-            "max_results": max(1, min(int(max_results), 50)),
-            "sortBy": sort_by,
-            "sortOrder": sort_order,
-        }
+        params = arxiv_search_params(q, start, max_results, sort_by, sort_order)
 
+        # Also covers direct API calls, research runners and queries assembled
+        # from a reference document's title/author after tool dispatch.
+        request = await prepare_public_request(
+            "search_arxiv", {"url": self.api_url, "params": params}
+        )
+        params = request["params"]
         async with httpx.AsyncClient(
             headers={"User-Agent": "KnowledgeDBChat-ArxivSearch"},
             timeout=30.0,

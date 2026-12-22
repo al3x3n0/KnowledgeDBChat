@@ -179,6 +179,43 @@ async def test_claimed_delivery_acknowledges_gateway_result(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("offline", [False, True])
+async def test_delivery_never_sends_denied_payload_or_retries_a_confidential_verdict(
+    db_session, test_user, public_egress, offline, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from app.services.external_agent_gateway_service import (
+        external_agent_gateway_service,
+    )
+
+    resolve = AsyncMock()
+    monkeypatch.setattr(external_agent_gateway_service, "_resolver", resolve)
+    if offline:
+        public_egress.side_effect = TimeoutError()
+    else:
+        public_egress.return_value = '{"classification":"confidential"}'
+    service = AgentExternalCallOutboxService()
+    tool, job = await _seed_connection(db_session, test_user)
+    await service.enqueue(
+        db=db_session,
+        user_id=test_user.id,
+        tool_id=tool.id,
+        job_id=job.id,
+        capability="compops.runs.submit",
+        payload={"request": {"operator": "Marigold"}},
+        idempotency_key="idem-block-1",
+    )
+    await db_session.commit()
+    claimed = await service.claim_next(db=db_session, owner_id="worker-a")
+    result = await service.deliver_claimed(db=db_session, row=claimed)
+    assert result["status"] == ("retry" if offline else "dead_letter")
+    assert "Marigold" not in str(result)
+    public_egress.assert_awaited_once()
+    resolve.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_delivery_retries_then_dead_letters(db_session, test_user, monkeypatch):
     service = AgentExternalCallOutboxService()
     tool, job = await _seed_connection(db_session, test_user)
@@ -223,7 +260,7 @@ async def test_delivery_retries_then_dead_letters(db_session, test_user, monkeyp
 
 @pytest.mark.asyncio
 async def test_autonomous_tool_commits_journal_and_outbox_together(
-    db_session, test_user
+    db_session, test_user, public_egress
 ):
     tool, job = await _seed_connection(db_session, test_user)
     executor = AutonomousAgentExecutor()
@@ -335,7 +372,7 @@ async def test_outbox_worker_delivers_committed_rows(
 
 @pytest.mark.asyncio
 async def test_delivered_response_completes_waiting_step_and_resumes_once(
-    db_session, test_user, monkeypatch
+    db_session, test_user, monkeypatch, public_egress
 ):
     delivery_service = AgentExternalCallOutboxService()
     correlation_service = AgentExternalResponseCorrelationService()

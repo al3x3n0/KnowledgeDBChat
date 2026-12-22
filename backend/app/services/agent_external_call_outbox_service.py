@@ -15,6 +15,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.models.agent_external_call_outbox import AgentExternalCallOutbox
 from app.models.user import User
 from app.models.workflow import UserTool
+from app.services.confidential_data import Classification, EgressBlocked
 from app.services.external_agent_gateway_service import (
     ExternalAgentGatewayError,
     external_agent_gateway_service,
@@ -225,7 +226,8 @@ class AgentExternalCallOutboxService:
                 row=row,
                 claim_token=claim_token,
                 error=str(exc),
-                permanent=False,
+                permanent=isinstance(exc, EgressBlocked)
+                and exc.verdict is not Classification.UNAVAILABLE,
             )
         except Exception as exc:  # noqa: BLE001 - retained for durable retry
             logger.exception("Unexpected external-call outbox delivery failure")

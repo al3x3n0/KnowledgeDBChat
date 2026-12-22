@@ -43,6 +43,9 @@ from app.services.autonomy_service import (
     resolve_domain_profile_automation_contract,
 )
 from app.services.bibtex import _bib_key_from_uuid
+from app.services.confidential_data import EgressBlocked
+from app.services.config_values import bounded_int
+from app.services.internet_rewrite import prepare_public_request
 from app.services.persona_service import persona_service
 from app.services.research_opportunity_service import (
     collect_research_opportunity_linked_ids,
@@ -1260,10 +1263,8 @@ class AgentResearchRunnerService:
             str(s).strip().lower() for s in prefer_sources if str(s).strip()
         ]
 
-        max_documents = int((job.config or {}).get("max_documents") or 8)
-        max_papers = int((job.config or {}).get("max_papers") or 8)
-        max_documents = max(0, min(max_documents, 50))
-        max_papers = max(0, min(max_papers, 50))
+        max_documents = bounded_int((job.config or {}).get("max_documents"), 8, 0, 50)
+        max_papers = bounded_int((job.config or {}).get("max_papers"), 8, 0, 50)
 
         monitor_queries = (job.config or {}).get("monitor_queries")
         if not isinstance(monitor_queries, list):
@@ -1300,9 +1301,13 @@ class AgentResearchRunnerService:
             return False
 
         # Filter manual queries too
+        manual_topics = bool(monitor_queries)
         if monitor_queries and muted_patterns:
             monitor_queries = [q for q in monitor_queries if not _is_muted(q)]
 
+        # The KB can use the whole customer profile. Never turn a goal,
+        # customer notes or learned feedback into an implicit internet query.
+        arxiv_queries = list(monitor_queries)
         if not monitor_queries:
             goal = _safe_text(job.goal).strip()
             kws: list[str] = []
@@ -1310,6 +1315,9 @@ class AgentResearchRunnerService:
                 kws = [
                     str(x).strip() for x in customer_profile.keywords if str(x).strip()
                 ]
+            topic = " ".join(kws[:6])
+            if not manual_topics and topic and not _is_muted(topic):
+                arxiv_queries.append(topic)
 
             seed = " ".join([goal, customer_context, " ".join(kws[:12])]).strip()
             if positive_tokens:
@@ -1414,17 +1422,28 @@ class AgentResearchRunnerService:
                     else:
                         skipped += 1
 
-        if "arxiv" in prefer_sources and max_papers > 0:
-            for idx, q in enumerate(monitor_queries):
-                _emit(60 + idx * 8, "searching_arxiv", f"Searching arXiv: {q[:120]}")
+        arxiv_blocked = 0
+        arxiv_rewritten = 0
+        private_terms = tuple(name for name in (customer_name, customer_tag) if name)
+        search_arxiv = "arxiv" in prefer_sources and max_papers > 0
+        if search_arxiv:
+            for idx, q in enumerate(arxiv_queries):
+                # Splitting a phrase into all: terms can erase a secret
+                # marker. Check the intact phrase and the final request.
+                try:
+                    safe = await prepare_public_request(
+                        "monitor_arxiv_topic", {"topic": q}, private_terms=private_terms
+                    )
+                except EgressBlocked:
+                    arxiv_blocked += 1
+                    continue
+                if safe["topic"] != q:
+                    arxiv_rewritten += 1
+                    q = safe["topic"]
+                _emit(60 + idx * 8, "searching_arxiv", "Searching arXiv")
                 await db.commit()
 
                 toks = [t for t in _tokens(q) if t not in negative_tokens]
-                if positive_tokens:
-                    # Add a couple of learned positives into the arXiv query deterministically.
-                    for t in positive_tokens[:4]:
-                        if t not in toks:
-                            toks.append(t)
                 if toks:
                     arxiv_q = " AND ".join([f"all:{t}" for t in toks[:6]])
                 else:
@@ -1441,6 +1460,9 @@ class AgentResearchRunnerService:
                         sort_by="submittedDate",
                         sort_order="descending",
                     )
+                except EgressBlocked:
+                    arxiv_blocked += 1
+                    continue
                 except Exception as exc:
                     logger.warning(
                         f"Research inbox arXiv search failed for job {job.id}: {exc}"
@@ -1692,12 +1714,28 @@ class AgentResearchRunnerService:
                     f"Failed to persist weekly brief for inbox monitor: {exc}"
                 )
 
+        noun = "item" if created == 1 else "items"
+        summary = (
+            f"Research inbox monitor found {created} new {noun} and skipped {skipped}."
+        )
+        if search_arxiv and not arxiv_queries:
+            summary += (
+                " Add public monitor queries or profile keywords to search arXiv."
+            )
+        elif arxiv_blocked:
+            noun = "search" if arxiv_blocked == 1 else "searches"
+            summary += f" Confidentiality checks blocked {arxiv_blocked} arXiv {noun}."
+        if arxiv_rewritten:
+            noun = "topic" if arxiv_rewritten == 1 else "topics"
+            summary += f" The private model generalized {arxiv_rewritten} arXiv {noun}."
         job.results = job.results or {}
         job.results.update(
             {
-                "summary": f"Research inbox monitor: {created} new items ({skipped} duplicates) across {len(monitor_queries)} queries.",
+                "summary": summary,
                 "monitor": {
                     "queries": monitor_queries,
+                    "arxiv_queries_blocked": arxiv_blocked,
+                    "arxiv_queries_rewritten": arxiv_rewritten,
                     "prefer_sources": prefer_sources,
                     "items_created": created,
                     "items_skipped": skipped,
@@ -1972,7 +2010,7 @@ class AgentResearchRunnerService:
             or "literature_to_hypothesis"
         )
         max_docs = max(1, min(int(config.get("max_documents") or 10), 25))
-        max_papers = max(0, min(int(config.get("max_papers") or 8), 25))
+        max_papers = bounded_int(config.get("max_papers"), 8, 0, 25)
         report_format = (
             str(config.get("report_format") or "brief_and_report").strip().lower()
         )
@@ -2172,10 +2210,13 @@ class AgentResearchRunnerService:
             )
         if not sandbox_profile_id and profile is not None:
             sandbox_profile_id = str(profile.sandbox_profile_id or "").strip() or None
-        search_query = (
-            str(config.get("search_query") or "").strip()
-            or f"{domain} {objective}".strip()
-        )
+        # Quick starts build the KB query from the private objective. Older
+        # saved jobs also copied its first 240 characters into monitor_queries.
+        default_query = f"{domain} {objective}".strip()
+        search_query = str(config.get("search_query") or "").strip() or default_query
+        arxiv_query = monitor_queries[0] if monitor_queries else ""
+        if not arxiv_query or arxiv_query == default_query[:240].strip():
+            arxiv_query = str(config.get("domain") or "").strip()
         _track_keywords, track_prompt = _track_keyword_sets(track_type)
 
         _emit(10, "gathering", "Collecting Knowledge DB evidence")
@@ -2331,12 +2372,14 @@ class AgentResearchRunnerService:
 
         papers: list[dict[str, Any]] = []
         if (
-            source_scope in {"arxiv_only", "kb_plus_arxiv", "kb_plus_arxiv_plus_repo"}
+            arxiv_query
+            and source_scope
+            in {"arxiv_only", "kb_plus_arxiv", "kb_plus_arxiv_plus_repo"}
             and max_papers > 0
         ):
             try:
                 arxiv_result = await executor.arxiv_search_service.search(
-                    query=search_query,
+                    query=arxiv_query,
                     max_results=max_papers,
                     sort_by="relevance",
                     sort_order="descending",

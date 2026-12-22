@@ -10,6 +10,8 @@ from urllib.parse import quote_plus
 import httpx
 from loguru import logger
 
+from app.services.internet_tools import check_repository_source
+
 from .base_connector import BaseConnector
 from .repo_tree import RepoTreeMixin
 
@@ -74,6 +76,9 @@ class GitHubConnector(RepoTreeMixin, BaseConnector):
                 raise ValueError(
                     'At least one repo must be specified: repos=["owner/repo", ...]'
                 )
+
+            if config.get("requested_by_user_id") or config.get("requested_by"):
+                await check_repository_source("github", config)
 
             headers = {
                 "Accept": "application/vnd.github+json",

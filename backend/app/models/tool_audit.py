@@ -82,6 +82,19 @@ class ToolExecutionAudit(Base):
         nullable=False,
     )
 
+    def record_egress_denial(self, reason: str) -> None:
+        """A rendered request can be refused after the audit was created."""
+        self.status = "failed"
+        self.error = reason
+        self.tool_input = {}
+        self.policy_decision = {
+            **(self.policy_decision or {}),
+            "allowed": False,
+            "require_approval": False,
+            "egress_blocked": True,
+            "denied_reason": reason,
+        }
+
     @property
     def requires_owner_and_admin(self) -> bool:
         return str(self.approval_mode or "").strip().lower() == "owner_and_admin"

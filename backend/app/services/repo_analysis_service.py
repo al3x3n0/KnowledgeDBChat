@@ -25,6 +25,7 @@ from app.schemas.repo_report import (
     RepoInfo,
     RepoInsights,
 )
+from app.services.confidential_data import require_public
 from app.services.connectors.github_connector import GitHubConnector
 from app.services.connectors.gitlab_connector import GitLabConnector
 from app.services.llm_service import LLMService, load_user_llm_settings
@@ -143,6 +144,9 @@ class RepoAnalysisService:
         Returns:
             RepoAnalysisResult with all requested data
         """
+        # A queued job can outlive its original policy decision. The token
+        # authenticates the connector and must stay out of the classifier.
+        await require_public("create_repo_report", {"repo_url": repo_url})
         repo_type, owner, repo = self._parse_repo_url(repo_url)
 
         if repo_type == "github":

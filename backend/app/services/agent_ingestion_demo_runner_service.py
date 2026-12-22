@@ -18,7 +18,10 @@ from app.models.user import User
 from app.services import agent_sandbox_runtime
 from app.services.agent_artifact_paths import safe_relpath
 from app.services.agent_runner_progress import phase_reporter
+from app.services.arxiv_search_service import fetch_arxiv_page
 from app.services.auth_service import is_admin as auth_service_is_admin
+from app.services.confidential_data import EgressBlocked
+from app.services.internet_tools import check_repository_source
 from app.utils.limited_process import process_limits, with_limits
 
 
@@ -34,8 +37,6 @@ class AgentIngestionDemoRunnerService:
         """
         Deterministic runner: extract GitHub/GitLab repo links for an arXiv Research Inbox item.
         """
-        import httpx
-
         from app.models.research_inbox import ResearchInboxItem
 
         _emit = phase_reporter(job, "arxiv_inbox_extract_repos")
@@ -117,13 +118,12 @@ class AgentIngestionDemoRunnerService:
             if entry_url:
                 _emit(45, "fetching", "Fetching arXiv page for repo links")
                 try:
-                    async with httpx.AsyncClient(
-                        timeout=20.0,
-                        headers={"User-Agent": "KnowledgeDBChat-RepoScout"},
-                    ) as client:
-                        resp = await client.get(entry_url)
-                        if resp.status_code == 200:
-                            repos = _extract(resp.text)
+                    repos = _extract(await fetch_arxiv_page(entry_url))
+                except EgressBlocked as exc:
+                    job.status = AgentJobStatus.FAILED.value
+                    job.error = str(exc)
+                    await db.commit()
+                    return {"status": "failed", **exc.tool_error()}
                 except Exception:
                     repos = repos or []
 
@@ -339,6 +339,16 @@ class AgentIngestionDemoRunnerService:
                     "include_merge_requests": include_pull_requests,
                 }
             ]
+
+        # A repository can be selected from a previous job's output. Check
+        # the final destination before persisting or scheduling a new source.
+        try:
+            await check_repository_source(provider, config)
+        except EgressBlocked as exc:
+            job.status = AgentJobStatus.FAILED.value
+            job.error = str(exc)
+            await db.commit()
+            return {"status": "failed", **exc.tool_error()}
 
         svc = DocumentService()
         name = f"{provider.title()} repo ({repo}) #{uuid4().hex[:6]}"

@@ -1259,7 +1259,7 @@ def _document_service():
 
 
 @pytest.fixture
-def research(monkeypatch):
+def research(monkeypatch, public_egress):
     arxiv = _Arxiv()
     real_client = httpx.AsyncClient
 

@@ -213,6 +213,7 @@ def build_autonomous_notification_visualization_provider(
 
         from loguru import logger
 
+        from app.services.confidential_data import EgressBlocked
         from app.services.storage_service import storage_service
 
         job = ctx.job
@@ -265,6 +266,8 @@ def build_autonomous_notification_visualization_provider(
                     "size_bytes": len(image_bytes),
                 },
             }
+        except EgressBlocked as exc:
+            return exc.tool_error()
         except Exception as exc:
             logger.error(f"render_diagram failed: {exc}")
             return {"error": f"Failed to render diagram: {exc}"}

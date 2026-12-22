@@ -179,7 +179,7 @@ class _Web:
 
 
 @pytest.fixture
-def web(monkeypatch):
+def web(monkeypatch, public_egress):
     """The real WebScraperService over a mock transport and a DNS table."""
     rec = _Web()
     real_scraper = web_scraper_module.WebScraperService

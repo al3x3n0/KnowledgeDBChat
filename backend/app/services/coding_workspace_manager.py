@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
+from app.services.confidential_data import require_public
+
 
 @dataclass
 class CodingWorkspace:
@@ -262,6 +264,9 @@ class CodingWorkspaceManager:
         Requires ``unsafe_code_execution_enabled`` to be checked by the
         caller before invoking this method.
         """
+        await require_public(
+            "clone_and_index_repo", {"repo_url": repo_url, "branch": branch}
+        )
         workspace_id = str(uuid.uuid4())
         base_path = _new_workspace_dir(workspace_id)
 

@@ -3,6 +3,8 @@ import pytest
 
 from app.services.web_scraper_service import WebScraperService
 
+pytestmark = pytest.mark.usefixtures("public_egress")
+
 
 @pytest.mark.asyncio
 async def test_web_scraper_extracts_readable_text_and_links():

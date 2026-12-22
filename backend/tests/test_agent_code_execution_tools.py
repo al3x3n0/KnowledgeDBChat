@@ -254,7 +254,9 @@ class TestTheDockerExecutorDeliversItsInputs:
         attached = self._command(attach_stdin=True)
         assert attached.index("-i") < attached.index("img")
 
-    async def test_the_input_file_has_the_name_the_tool_configured(self, monkeypatch):
+    async def test_the_input_file_has_the_name_the_tool_configured(
+        self, monkeypatch, public_egress
+    ):
         seen = {}
 
         class _Process:

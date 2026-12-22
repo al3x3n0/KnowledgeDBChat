@@ -418,8 +418,9 @@ def test_infer_project_profile_from_paths_uses_poetry_and_yarn_fallbacks():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_topic", [False, True])
 async def test_domain_research_orchestrator_creates_structured_memo_and_experiment_drafts(
-    db_session, test_user, monkeypatch
+    db_session, test_user, monkeypatch, legacy_topic
 ):
     queued_jobs: list[tuple[str, str]] = []
 
@@ -518,11 +519,15 @@ async def test_domain_research_orchestrator_creates_structured_memo_and_experime
         selection_policy={"max_candidates": 8, "max_hypotheses": 2},
         latest_summary={"ranked_opportunities": ["Known stale idea"]},
     )
+    local_query = f"{profile.domain} {profile.objective}"
+    if legacy_topic:
+        profile.monitor_queries = [local_query[:240]]
     job = _make_job(
         config={
             "profile_id": str(profile.id),
             "domain": profile.domain,
             "objective": profile.objective,
+            "search_query": local_query,
             "source_scope": profile.source_scope,
             "track_type": profile.track_type,
             "research_mode": profile.research_mode,
@@ -576,7 +581,10 @@ async def test_domain_research_orchestrator_creates_structured_memo_and_experime
             0.01,
         )
 
+    public_queries = []
+
     async def _fake_arxiv_search(**kwargs):
+        public_queries.append(kwargs["query"])
         return SimpleNamespace(
             items=[
                 {
@@ -639,6 +647,7 @@ async def test_domain_research_orchestrator_creates_structured_memo_and_experime
     )
 
     assert result["status"] == "completed"
+    assert public_queries == [profile.domain if legacy_topic else "llvm fusion"]
     await db_session.refresh(job)
     await db_session.refresh(profile)
 

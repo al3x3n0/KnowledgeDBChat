@@ -112,6 +112,7 @@ def test_invocation_is_audited(
     auth_headers,
     db_session,
     monkeypatch,
+    public_egress,
 ):
     created = client.post(
         "/api/v1/external-agents",
@@ -359,6 +360,7 @@ def test_policy_can_require_approval_before_external_invocation(
     db_session,
     test_user,
     monkeypatch,
+    public_egress,
 ):
     created = client.post(
         "/api/v1/external-agents",
@@ -384,6 +386,20 @@ def test_policy_can_require_approval_before_external_invocation(
     invoke = AsyncMock()
     monkeypatch.setattr(external_agent_gateway_service, "invoke", invoke)
 
+    refused = client.post(
+        f"/api/v1/external-agents/{created['id']}/invoke",
+        headers=auth_headers,
+        json={
+            "capability": "research.critique",
+            "payload": {"claim": "confidential Marigold"},
+        },
+    )
+    assert refused.status_code == 403
+    assert "Marigold" not in refused.text
+    public_egress.assert_awaited_once()
+    assert public_egress.await_args.kwargs == {"rewrite": True}
+    assert "confidential" not in public_egress.await_args.args[0]
+
     response = client.post(
         f"/api/v1/external-agents/{created['id']}/invoke",
         headers=auth_headers,
@@ -406,6 +422,7 @@ def test_approved_compops_call_links_evidence_using_captured_job_scope(
     db_session,
     test_user,
     monkeypatch,
+    public_egress,
 ):
     parent = AgentJob(
         name="Approval-gated compiler research",

@@ -412,6 +412,9 @@ SPECS: tuple[ToolSpec, ...] = (
             },
             "required": ["tool_id", "capability", "payload"],
         },
+        effects="write",
+        network="egress",
+        pii_risk="high",
         job_types=(),
     ),
     ToolSpec(

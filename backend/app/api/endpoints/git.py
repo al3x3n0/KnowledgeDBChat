@@ -17,6 +17,7 @@ from app.models.document import DocumentSource, GitBranchDiff
 from app.models.user import User
 from app.schemas.git import GitBranchResponse, GitCompareJobResponse, GitCompareRequest
 from app.services.auth_service import get_current_user
+from app.services.confidential_data import EgressBlocked
 from app.services.git_service import GitService
 from app.tasks.git_compare_tasks import compare_git_branches
 from app.utils.http_headers import content_disposition
@@ -286,6 +287,8 @@ async def generate_architecture_diagram(
             render_error=result.get("render_error"),
         )
 
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error generating architecture diagram: {e}")
         raise HTTPException(status_code=500, detail=internal_error_detail(e))
@@ -355,6 +358,8 @@ async def generate_architecture_diagram_png(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error generating architecture PNG: {e}")
         raise HTTPException(status_code=500, detail=internal_error_detail(e))
@@ -423,6 +428,8 @@ async def generate_architecture_diagram_svg(
 
     except HTTPException:
         raise
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error generating architecture SVG: {e}")
         raise HTTPException(status_code=500, detail=internal_error_detail(e))
@@ -473,6 +480,8 @@ async def analyze_repository_structure(
 
         return analysis
 
+    except EgressBlocked as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error analyzing repository: {e}")
         raise HTTPException(status_code=500, detail=internal_error_detail(e))

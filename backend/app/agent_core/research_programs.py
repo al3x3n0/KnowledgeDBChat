@@ -321,7 +321,7 @@ def build_providers(executor: Any) -> List[Any]:
 
 
 def _unavailable_provider(program: ResearchProgram, reason: str) -> Any:
-    from app.services.agent_tool_providers.base import FunctionToolProvider
+    from app.services.agent_tool_providers.contracts import FunctionToolProvider
 
     async def unavailable(params: Any, context: Any) -> Dict[str, Any]:
         return {

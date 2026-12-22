@@ -22,6 +22,8 @@ from app.schemas.docker_tool import (
     DockerToolExecutionResult,
 )
 from app.services import agent_sandbox_runtime
+from app.services.confidential_data import EgressBlocked, require_public
+from app.services.internet_tools import check_container_request
 from app.services.storage_service import StorageService
 
 #: Processes a custom tool's container may hold at once.
@@ -64,6 +66,9 @@ class DockerToolExecutor:
         workspace_dir = None
 
         try:
+            await check_container_request(
+                config.model_dump(), execution_input.model_dump()
+            )
             # Create temporary workspace directory
             workspace_dir = tempfile.mkdtemp(prefix="docker_tool_")
             logger.info(f"Created workspace directory: {workspace_dir}")
@@ -103,7 +108,7 @@ class DockerToolExecutor:
                 attach_stdin=stdin_data is not None,
             )
 
-            logger.info(f"Executing Docker command: {' '.join(cmd)}")
+            logger.info("Executing Docker tool")
 
             # Execute the container
             try:
@@ -185,6 +190,8 @@ class DockerToolExecutor:
                 else f"Container exited with code {exit_code}",
             )
 
+        except EgressBlocked:
+            raise
         except Exception as e:
             duration = time.time() - start_time
             logger.exception(f"Docker tool execution failed: {e}")
@@ -381,6 +388,7 @@ class DockerToolExecutor:
         thread, since on the event loop it stalled every request the API
         process was serving for as long as the download took.
         """
+        await require_public("docker_image", {"image": image})
         return await asyncio.to_thread(self._pull_image_sync, image)
 
     def _pull_image_sync(self, image: str) -> bool:

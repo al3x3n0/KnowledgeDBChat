@@ -181,10 +181,13 @@ def build_autonomous_research_provider(executor: Any) -> FunctionToolProvider:
     async def _search_arxiv(
         params: Dict[str, Any], ctx: AgentToolExecutionContext
     ) -> Any:
-        job = ctx.job
+        query = str(params.get("query") or "").strip()
+        if not query:
+            # A missing public search query must never export a job goal.
+            return {"error": "A public arXiv query is required"}
         papers = await _arxiv_search(
-            query=params.get("query", job.goal[:100] if job else ""),
-            max_results=params.get("max_results", 10),
+            query=query,
+            max_results=bounded_int(params.get("max_results"), 10, 0, 100),
         )
         return {
             "success": True,
@@ -461,7 +464,7 @@ def build_autonomous_research_provider(executor: Any) -> FunctionToolProvider:
         source_name = f"ArXiv Import (Job {str(job.id)[:8]}) #{uuid.uuid4().hex[:6]}"
         cfg = {
             "paper_ids": arxiv_ids,
-            "search_queries": search_queries,
+            "queries": search_queries,
             "categories": categories,
             "max_results": max_results,
             "requested_by_user_id": str(job.user_id),
